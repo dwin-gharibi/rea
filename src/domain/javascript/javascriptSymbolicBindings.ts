@@ -289,6 +289,10 @@ export class JavaScriptSymbolicBindings {
     readonly tableAliases: ReadonlySet<string>;
     readonly modules: Map<string, SymbolicValue>;
   }> = [];
+  readonly #bootstrapLoaders = new Map<
+    string,
+    ReadonlyMap<string, SymbolicValue>
+  >();
   readonly #wrapperVisits: Budget;
   #depth = 0;
   readonly resourceLimits = new Set<"wrapper_visits" | "wrapper_depth">();
@@ -1168,6 +1172,14 @@ export class JavaScriptSymbolicBindings {
           ? this.#withMemberWrites(value, binding.bindingId, node, env)
           : value;
     }
+    const modules = this.#bootstrapLoaders.get(binding.bindingId);
+    if (modules !== undefined)
+      return this.#withMemberWrites(
+        { kind: "loader", modules },
+        binding.bindingId,
+        node,
+        env,
+      );
     if (
       electronOrigin === undefined &&
       this.#bindingHasWrites(binding.bindingId)
@@ -2677,6 +2689,8 @@ export class JavaScriptSymbolicBindings {
       if (!proof?.replacedKeys.has(moduleKey))
         modules.set(moduleKey, namespace);
     }
+    if (proof !== null)
+      this.#bootstrapLoaders.set(bootstrap.loaderBindingId, modules);
     this.#bootstrapTables.push({ tableAliases, modules });
   }
 

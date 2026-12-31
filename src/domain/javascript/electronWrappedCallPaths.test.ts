@@ -2933,6 +2933,68 @@ describe("Webpack harmony export getters", () => {
   });
 });
 
+describe("Webpack modules loaded by an inlined entry", () => {
+  const inlined = (entry: string, loader = "r") => `(() => {
+  var modules = {
+    1: (module) => { module.exports = require("electron"); },
+    2: (module, exports, load) => {
+      var electron = load(1);
+      exports.channel = "app:version";
+      exports.send = (channel, value) => electron.ipcRenderer.invoke(channel, value);
+    },
+  };
+  var cache = {};
+  function r(id) {
+    var cached = cache[id];
+    if (cached !== undefined) return cached.exports;
+    var module = (cache[id] = { exports: {} });
+    modules[id](module, module.exports, ${loader});
+    return module.exports;
+  }
+  ${entry}
+})();`;
+  const channels = (source: string) =>
+    analyzeJavaScriptStaticSource(source).electron.ipc.flatMap(
+      ({ channel }) => channel ?? [],
+    );
+
+  it.each([
+    ["a direct call", 'var ipc = r(2); ipc.send("app:save");', ["app:save"]],
+    [
+      "a call from an invoked function",
+      '(() => { var ipc = r(2); (0, ipc.send)("app:save"); })();',
+      ["app:save"],
+    ],
+    ["a call on the loader result", 'r(2).send("app:save");', ["app:save"]],
+  ])("substitutes a wrapper through %s", (_name, entry, expected) => {
+    expect(channels(inlined(entry))).toEqual(expected);
+  });
+
+  it("traces bridge members to their channels", () => {
+    const { electron } = analyzeJavaScriptStaticSource(
+      inlined(
+        'var electron = r(1), ipc = r(2); electron.contextBridge.exposeInMainWorld("api", { version: () => ipc.send(ipc.channel), save: (value) => ipc.send("app:save", value) });',
+      ),
+    );
+    expect(
+      electron.call_paths?.map(({ entry, channel }) => [entry, channel]),
+    ).toEqual([
+      ["api.save", "app:save"],
+      ["api.version", "app:version"],
+    ]);
+  });
+
+  it.each([
+    ["the loader is replaced", 'r = local; r(2).send("app:save");'],
+    ["the loader is shadowed", '((r) => { r(2).send("app:save"); })(local);'],
+    ["the module is replaced", 'modules[2] = local; r(2).send("app:save");'],
+    ["the module is unknown", 'r(3).send("app:save");'],
+    ["the module key is dynamic", 'r(key).send("app:save");'],
+  ])("keeps a wrapper unresolved when %s", (_name, entry) => {
+    expect(channels(inlined(entry))).toEqual([]);
+  });
+});
+
 it.each([
   ['items["01"] ?? "FALLBACK"', "", null],
   ['items["00"] ?? "FALLBACK"', "", null],
