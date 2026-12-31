@@ -445,29 +445,43 @@ const isInstalledBeforeEntryDispatch = (
   loader: WebpackStartupLoader,
   state: JavaScriptSemanticAnalysisState,
 ): boolean => {
-  const statement = state.parentsByNode.get(write);
-  if (!t.isExpressionStatement(statement)) return false;
-  const writeIndex = body.body.indexOf(statement);
-  if (writeIndex < 0) return false;
-  let entryIndex = -1;
-  for (let index = 0; index < body.body.length; index += 1) {
-    const topLevel = body.body[index];
-    if (topLevel === undefined) continue;
-    traverseJavaScriptValueAst(topLevel, state.erasedSyntaxNodes, {
-      enter: (node, _parent, ancestors) => {
-        if (
-          entryIndex < 0 &&
-          t.isCallExpression(node) &&
-          t.isIdentifier(node.callee) &&
-          runsAtBootstrapStartup(ancestors(), loader, state) &&
-          loader.bindingIds.has(identifierBindingId(state, node.callee) ?? "")
+  let statement = state.parentsByNode.get(write);
+  while (t.isSequenceExpression(statement))
+    statement = state.parentsByNode.get(statement);
+  if (!t.isExpressionStatement(statement) || !body.body.includes(statement))
+    return false;
+  let entry: t.CallExpression | undefined;
+  traverseJavaScriptValueAst(body, state.erasedSyntaxNodes, {
+    skip: () => entry !== undefined,
+    enter: (node, _parent, ancestors) => {
+      if (
+        t.isCallExpression(node) &&
+        t.isIdentifier(node.callee) &&
+        loader.bindingIds.has(identifierBindingId(state, node.callee) ?? "") &&
+        runsAtBootstrapStartup(
+          ancestors().filter((ancestor) => !isInvokedInPlace(ancestor, state)),
+          loader,
+          state,
         )
-          entryIndex = index;
-      },
-    });
-    if (entryIndex >= 0) break;
-  }
-  return entryIndex > writeIndex;
+      )
+        entry = node;
+    },
+  });
+  return entry?.start != null && write.end != null && write.end <= entry.start;
+};
+
+const isInvokedInPlace = (
+  node: t.Node,
+  state: JavaScriptSemanticAnalysisState,
+): boolean => {
+  if (
+    !(t.isArrowFunctionExpression(node) || t.isFunctionExpression(node)) ||
+    node.async ||
+    node.generator
+  )
+    return false;
+  const parent = state.parentsByNode.get(node);
+  return t.isCallExpression(parent) && parent.callee === node;
 };
 
 const bootstrapProofForLoaderCall = (

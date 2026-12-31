@@ -2717,6 +2717,10 @@ const DEFINE_GETTERS = `__webpack_require__.d = (exports, definition) => {
 const OWN_PROPERTY = `__webpack_require__.o = (obj, prop) => (Object.prototype.hasOwnProperty.call(obj, prop));`;
 const MINIFIED_RUNTIME = `__webpack_require__.d=(e,t)=>{for(var r in t)__webpack_require__.o(t,r)&&!__webpack_require__.o(e,r)&&Object.defineProperty(e,r,{enumerable:!0,get:t[r]})};
   __webpack_require__.o=(e,t)=>Object.prototype.hasOwnProperty.call(e,t);`;
+const JOINED_RUNTIME = MINIFIED_RUNTIME.replace(/;\s*/u, ",").replace(
+  /;$/u,
+  "",
+);
 const FUNCTION_RUNTIME = `__webpack_require__.d = function(exports, definition) {
   for (var key in definition) if (__webpack_require__.o(definition, key) && !__webpack_require__.o(exports, key)) Object.defineProperty(exports, key, { enumerable: true, get: definition[key] });
 };
@@ -2765,6 +2769,18 @@ describe("Webpack harmony export getters", () => {
   it.each([
     ["the readable runtime", {}],
     ["the minified runtime", { runtime: MINIFIED_RUNTIME }],
+    ["helpers joined by commas", { runtime: `${JOINED_RUNTIME};` }],
+    [
+      "helpers and the entry call joined by commas",
+      { runtime: `${JOINED_RUNTIME},__webpack_require__(3);`, entry: "" },
+    ],
+    [
+      "helpers joined before an entry call in an invoked function",
+      {
+        runtime: `${JOINED_RUNTIME},(()=>{"use strict";__webpack_require__(3)})();`,
+        entry: "",
+      },
+    ],
     [
       "function-expression helpers and getters",
       {
@@ -2859,6 +2875,37 @@ describe("Webpack harmony export getters", () => {
       {
         runtime: `__webpack_require__(3);\n${DEFINE_GETTERS}\n${OWN_PROPERTY}`,
         entry: "",
+      },
+    ],
+    [
+      "helpers joined after the entry call",
+      { runtime: `__webpack_require__(3),${JOINED_RUNTIME};`, entry: "" },
+    ],
+    [
+      "helpers joined after an entry call in an invoked function",
+      {
+        runtime: `(()=>{__webpack_require__(3)})(),${JOINED_RUNTIME};`,
+      },
+    ],
+    [
+      "helpers installed inside an invoked function",
+      { runtime: `(()=>{${MINIFIED_RUNTIME}})();` },
+    ],
+    [
+      "an own-property helper joined after the entry call",
+      {
+        runtime: `${JOINED_RUNTIME.replace("__webpack_require__.o=", "__webpack_require__(3),$&")};`,
+        entry: "",
+      },
+    ],
+    [
+      "helpers joined behind a condition",
+      { runtime: `globalThis.flag&&(${JOINED_RUNTIME});` },
+    ],
+    [
+      "a joined definition helper that is replaced",
+      {
+        runtime: `${JOINED_RUNTIME},__webpack_require__.d=(e,t)=>{};`,
       },
     ],
     [
