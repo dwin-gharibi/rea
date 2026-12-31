@@ -26,6 +26,11 @@ For `details.format: "swf"`, use the failure kind to decide what to retrieve.
   compressed length excludes the five LZMA property bytes. Check that the
   file contains exactly that many bytes after the 17-byte header.
 
+The ActionScript Compiler's `-swf` option writes movies without the final
+End tag. REA reads a movie whose last tag ends at its declared length,
+reports the missing End tag as a limitation and leaves coverage unknown.
+A sprite without an End tag is still `malformed`.
+
 To choose a payload, list its logical path and occurrence ID together. A large
 inventory can return a summary without those IDs. Request complete output and
 use `jq` to select the inventory step and skip the movie itself.

@@ -604,7 +604,12 @@ const readTags = (
       }
       offset = end;
     }
-    return malformed("SWF tag stream has no End tag.");
+    if (spriteId !== null)
+      return malformed("SWF sprite tag stream has no End tag.");
+    tags.streamLimitations.add(
+      "The SWF movie ends without an End tag. Every tag within its declared length was read.",
+    );
+    return ok(undefined);
   };
   const result = scan(start, body.length, null);
   if (!result.ok) return result;

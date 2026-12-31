@@ -258,3 +258,38 @@ it("inventories scripts and embedded movies of plain and compressed SWF files", 
     length: child.length,
   });
 });
+
+const ASC_MOVIE = Buffer.from(
+  "RldTCsEAAAB4AAD6AAADIAAADAEARBEIAAAAPxKSAAAAEAAuAAAAAAcADmhlbGxvIGZyb20gYXNjBWdyZWV0CkhlbGxvLmFzJDABeAhncmVldGluZwMIAQUEAgIBAgQJAwEHAgYHAgMCAQAAAQAAAAEAAAABAQICAAEAAAMAAgAAAgACAgEBBmRsAdGgSAAAAQICAQIb0DBAAGQrbQIsAmQrbQFdASwFRgEBgtXRSAgBAAAKEwEAAABIZWxsbwBAAA==",
+  "base64",
+);
+
+it("reads an ActionScript Compiler movie that has no End tag", async () => {
+  const path = await createTestTempFile("rea-swf-", "Hello.swf", ASC_MOVIE);
+  const reader = new SwfArtifactReader(path);
+  try {
+    const observed = await collectEntriesWithCoverage(reader);
+    expect(observed.entries).toMatchObject([
+      { path: "scripts/1.abc", declaredSize: 146 },
+    ]);
+    expect(observed.coverage).toEqual([
+      {
+        status: "unknown",
+        limitations: [
+          "The SWF movie ends without an End tag. Every tag within its declared length was read.",
+        ],
+      },
+    ]);
+    expect(reader.formatMetadata()).toMatchObject({
+      version: 10,
+      top_level_tag_counts: [
+        { code: 1, count: 1 },
+        { code: 69, count: 1 },
+        { code: 72, count: 1 },
+        { code: 76, count: 1 },
+      ],
+    });
+  } finally {
+    await reader.close();
+  }
+});

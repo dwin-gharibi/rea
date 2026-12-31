@@ -146,11 +146,6 @@ const FRAMING_REFUSALS: readonly RefusalCase[] = [
     expected: truncated(FWS.length, FWS.length + 3),
   },
   {
-    name: "an End tag past the declared length",
-    bytes: declaring(FWS, FWS.length - 2),
-    expected: malformed,
-  },
-  {
     name: "a tag past the declared length of a longer file",
     bytes: declaring(
       swfMovie([swfTag(SHOW_FRAME, Buffer.of(7, 0))]),
@@ -737,11 +732,6 @@ const TAG_REFUSALS: readonly RefusalCase[] = [
     expected: malformed,
   },
   {
-    name: "a stream without an End tag",
-    bytes: unterminated([swfTag(SHOW_FRAME)]),
-    expected: malformed,
-  },
-  {
     name: "an End tag with a payload",
     bytes: unterminated([swfTag(END, Buffer.of(0))]),
     expected: malformed,
@@ -847,6 +837,26 @@ describe("SWF framing", () => {
 });
 
 describe("SWF tag stream", () => {
+  const stop = swfMovie([swfTag(12, Buffer.of(7, 0))]);
+  it.each([
+    ["without an End tag", unterminated([swfTag(12, Buffer.of(7, 0))]), 0],
+    [
+      "with an End tag past the declared length",
+      declaring(stop, stop.length - 2),
+      2,
+    ],
+  ])("keeps the tags of a movie %s", (_, bytes, trailing) => {
+    const result = decode(bytes);
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.value.scripts.map((script) => [...script.bytes])).toEqual([
+      [7, 0],
+    ]);
+    expect(result.value.streamLimitations).toEqual([
+      "The SWF movie ends without an End tag. Every tag within its declared length was read.",
+    ]);
+    expect(result.value.trailing.bytes).toBe(trailing);
+  });
+
   it.for(TAG_REFUSALS)("refuses $name", ({ bytes, expected }) => {
     expect(outcome(decode(bytes))).toEqual({ ok: false, error: expected });
   });
