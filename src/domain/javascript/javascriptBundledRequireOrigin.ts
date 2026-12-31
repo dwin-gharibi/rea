@@ -19,13 +19,17 @@ import { collectJavaScriptIdentityWritesSteps } from "./javascriptElectronMember
 import { semanticBindingAtRead } from "./javascriptSemanticMutationInitializers.js";
 import { isUnmodifiedGlobalReference } from "./javascriptSemanticGlobalReference.js";
 import { createSemanticModuleInterop } from "./javascriptModuleInterop.js";
-import { semanticReplaceableRequireOrigin } from "./javascriptSemanticRequireOrigin.js";
+import {
+  semanticReplaceableRequireOrigin,
+  semanticRequireOriginCandidate,
+} from "./javascriptSemanticRequireOrigin.js";
 import type { JavaScriptRequireOrigin } from "./javascriptSemanticRequireOriginSlot.js";
 import type { JavaScriptModuleOrigin } from "./javascriptSemanticIr.js";
 import {
   identifierBindingId,
   resolveSemanticBindingState,
   semanticResolutionBlocked,
+  semanticStableInitializer,
   type JavaScriptSemanticAnalysisState,
 } from "./javascriptSemanticState.js";
 import {
@@ -78,35 +82,31 @@ export const semanticBundledRequireOriginCandidate = (
     t.isIdentifier(current.callee.object) &&
     current.arguments.length === 1
   ) {
-    const nested = semanticBundledRequireOriginCandidate(
-      current.arguments[0],
-      state,
-    );
-    const loaderBinding = resolveSemanticBindingState(
+    const loaderBindingId = resolveSemanticBindingState(
       state,
       current.callee.object,
       current.callee.object.name,
+    )?.bindingId;
+    const nested = interopArgumentOrigin(
+      current.arguments[0],
+      loaderBindingId,
+      state,
     );
     const proof =
-      nested === undefined || loaderBinding === undefined
+      nested === undefined || loaderBindingId === undefined
         ? undefined
-        : bootstrapProofForLoaderCall(
-            nested.call,
-            loaderBinding.bindingId,
-            state,
-          );
-    const nestedCallee = nested?.call.callee;
-    const loaderBindingId = loaderBinding?.bindingId;
+        : bootstrapProofForLoaderCall(current, loaderBindingId, state);
     if (
       nested !== undefined &&
-      nested.origin.importedPath.length === 0 &&
-      t.isIdentifier(nestedCallee) &&
       loaderBindingId !== undefined &&
-      loaderBindingId === identifierBindingId(state, nestedCallee) &&
-      proof?.loaderBindingIds.has(loaderBindingId) === true &&
-      proof.interopGetterBindingIds.has(loaderBindingId)
+      proof?.interopGetterBindingIds.has(loaderBindingId) === true
     )
-      return nested;
+      return proof.loaderProven
+        ? nested
+        : {
+            ...nested,
+            origin: { ...nested.origin, loaderAuthority: "candidate" },
+          };
   }
   if (
     chain === undefined ||
@@ -148,6 +148,36 @@ export const semanticBundledRequireOriginCandidate = (
       : undefined;
   }
   return undefined;
+};
+
+const interopArgumentOrigin = (
+  argument: t.Node | undefined,
+  loaderBindingId: string | undefined,
+  state: JavaScriptSemanticAnalysisState,
+): JavaScriptRequireOrigin | undefined => {
+  let node = argument;
+  if (t.isIdentifier(node)) {
+    if (semanticResolutionBlocked(state, node, node.name)) return undefined;
+    const initializer = semanticStableInitializer(
+      resolveSemanticBindingState(state, node, node.name),
+      state,
+    );
+    if (
+      initializer === undefined ||
+      initializer.projection.length > 0 ||
+      (initializer.node.end ?? Infinity) > (node.start ?? -1)
+    )
+      return undefined;
+    node = initializer.node;
+  }
+  if (!t.isCallExpression(node) || !t.isIdentifier(node.callee))
+    return undefined;
+  const origin =
+    semanticRequireOriginCandidate(node, state) ??
+    (identifierBindingId(state, node.callee) === loaderBindingId
+      ? semanticBundledRequireOriginCandidate(node, state)
+      : undefined);
+  return origin?.origin.importedPath.length === 0 ? origin : undefined;
 };
 
 export const webpackLoaderMemberWrites = (
@@ -242,7 +272,9 @@ const canonicalWebpackRuntimeHelpers = (
     holds ? loaderBindingIds : new Set();
   return {
     interopGetterBindingIds: proven(
-      installed("n", (write) => isCanonicalGetter(write, state)),
+      installed("n", (write) =>
+        isCanonicalInteropGetter(write, loaderBindingIds, state),
+      ),
     ),
     exportGetterBindingIds: proven(
       installed("d", (write) =>
@@ -399,44 +431,125 @@ const isCanonicalOwnPropertyCheck = (
   );
 };
 
-const isCanonicalGetter = (
+const isCanonicalInteropGetter = (
   write: t.AssignmentExpression,
+  loaderBindingIds: ReadonlySet<string>,
+  state: JavaScriptSemanticAnalysisState,
+): boolean => {
+  const helper = write.right;
+  if (
+    write.operator !== "=" ||
+    !(t.isArrowFunctionExpression(helper) || t.isFunctionExpression(helper)) ||
+    helper.async ||
+    helper.generator ||
+    helper.params.length !== 1
+  )
+    return false;
+  const moduleId = bindingIdOf(helper.params[0], state);
+  if (moduleId === undefined) return false;
+  if (!t.isBlockStatement(helper.body))
+    return selectsDefaultGetter(helper.body, moduleId, state);
+  const [declaration, ...statements] = helper.body.body;
+  if (
+    !t.isVariableDeclaration(declaration) ||
+    declaration.declarations.length !== 1
+  )
+    return false;
+  const [getter] = declaration.declarations;
+  const getterId = bindingIdOf(getter?.id, state);
+  const last = statements.at(-1);
+  if (
+    getterId === undefined ||
+    getterId === moduleId ||
+    !t.isReturnStatement(last) ||
+    !selectsDefaultGetter(getter?.init, moduleId, state)
+  )
+    return false;
+  const expressions = statements.flatMap((statement) => {
+    const expression = t.isReturnStatement(statement)
+      ? statement.argument
+      : t.isExpressionStatement(statement)
+        ? statement.expression
+        : undefined;
+    return t.isSequenceExpression(expression)
+      ? expression.expressions
+      : [expression];
+  });
+  const [definition, result] = expressions;
+  return (
+    expressions.length === 2 &&
+    t.isNode(result) &&
+    sameBinding(result, getterId, state) &&
+    definesGetterAlias(definition, getterId, loaderBindingIds, state)
+  );
+};
+
+const definesGetterAlias = (
+  node: t.Node | null | undefined,
+  getterId: string,
+  loaderBindingIds: ReadonlySet<string>,
   state: JavaScriptSemanticAnalysisState,
 ): boolean => {
   if (
-    !t.isArrowFunctionExpression(write.right) ||
-    write.right.params.length !== 1 ||
-    !t.isIdentifier(write.right.params[0])
+    !callsWith(node, state, getterId, null) ||
+    !t.isMemberExpression(node.callee) ||
+    semanticStaticPropertyKey(node.callee.property, node.callee.computed) !==
+      "d" ||
+    !loaderBindingIds.has(bindingIdOf(node.callee.object, state) ?? "")
   )
     return false;
-  const parameter = write.right.params[0];
-  const parameterBinding = resolveSemanticBindingState(
-    state,
-    parameter,
-    parameter.name,
-  );
-  const body = write.right.body;
-  if (parameterBinding === undefined || !t.isConditionalExpression(body))
+  const definitions = node.arguments[1];
+  if (!t.isObjectExpression(definitions) || definitions.properties.length !== 1)
     return false;
-  const { bindingId } = parameterBinding;
-  const { test, consequent, alternate } = body;
+  const [alias] = definitions.properties;
   return (
-    t.isLogicalExpression(test, { operator: "&&" }) &&
-    sameBinding(test.left, bindingId, state) &&
-    t.isMemberExpression(test.right) &&
-    semanticStaticPropertyKey(test.right.property, test.right.computed) ===
-      "__esModule" &&
-    sameBinding(test.right.object, bindingId, state) &&
-    isParameterlessArrow(consequent) &&
-    t.isMemberExpression(consequent.body) &&
-    semanticStaticPropertyKey(
-      consequent.body.property,
-      consequent.body.computed,
-    ) === "default" &&
-    sameBinding(consequent.body.object, bindingId, state) &&
-    isParameterlessArrow(alternate) &&
-    sameBinding(alternate.body, bindingId, state)
+    t.isObjectProperty(alias) &&
+    semanticStaticPropertyKey(alias.key, alias.computed) === "a" &&
+    sameBinding(alias.value, getterId, state)
   );
+};
+
+const selectsDefaultGetter = (
+  node: t.Node | null | undefined,
+  moduleId: string,
+  state: JavaScriptSemanticAnalysisState,
+): boolean => {
+  if (
+    !t.isConditionalExpression(node) ||
+    !t.isLogicalExpression(node.test, { operator: "&&" }) ||
+    !sameBinding(node.test.left, moduleId, state) ||
+    !readsMember(node.test.right, moduleId, "__esModule", state)
+  )
+    return false;
+  const selected = getterResult(node.consequent);
+  const original = getterResult(node.alternate);
+  return (
+    readsMember(selected, moduleId, "default", state) &&
+    original !== undefined &&
+    sameBinding(original, moduleId, state)
+  );
+};
+
+const readsMember = (
+  node: t.Node | undefined,
+  objectId: string,
+  key: string,
+  state: JavaScriptSemanticAnalysisState,
+): boolean =>
+  t.isMemberExpression(node) &&
+  semanticStaticPropertyKey(node.property, node.computed) === key &&
+  sameBinding(node.object, objectId, state);
+
+const getterResult = (node: t.Node): t.Node | undefined => {
+  if (
+    !(t.isArrowFunctionExpression(node) || t.isFunctionExpression(node)) ||
+    node.async ||
+    node.generator ||
+    node.params.length !== 0
+  )
+    return undefined;
+  const body = soleStatement(node.body);
+  return t.isReturnStatement(body) ? (body.argument ?? undefined) : body;
 };
 
 const isInstalledBeforeEntryDispatch = (
@@ -507,11 +620,6 @@ const sameBinding = (
   state: JavaScriptSemanticAnalysisState,
 ): boolean =>
   t.isIdentifier(node) && identifierBindingId(state, node) === bindingId;
-
-const isParameterlessArrow = (
-  node: t.Node,
-): node is t.ArrowFunctionExpression =>
-  t.isArrowFunctionExpression(node) && node.params.length === 0;
 
 export const bootstrapExternals = (
   call: t.CallExpression,

@@ -242,6 +242,111 @@ it.each([
   },
 );
 
+describe("Electron default imports through the emitted n.n helper", () => {
+  const MINIFIED =
+    "n.n=e=>{var t=e&&e.__esModule?()=>e.default:()=>e;return n.d(t,{a:t}),t}";
+  const READABLE =
+    "n.n = (module) => { var getter = module && module.__esModule ? () => (module['default']) : () => (module); n.d(getter, { a: getter }); return getter; }";
+  const ES5 =
+    "n.n=function(e){var t=e&&e.__esModule?function(){return e.default}:function(){return e};return n.d(t,{a:t}),t}";
+  const DEFINE =
+    "n.d=(e,t)=>{for(var r in t)n.o(t,r)&&!n.o(e,r)&&Object.defineProperty(e,r,{enumerable:!0,get:t[r]})},n.o=(e,t)=>Object.prototype.hasOwnProperty.call(e,t)";
+  const HOST = 'let e1=require("electron");var s=n.n(e1);';
+  const bundle = ({
+    helper = MINIFIED,
+    imports = "var e1=n(45840),s=n.n(e1);",
+    entry = "n(100);",
+  } = {}) =>
+    bootstrap(
+      EXTERNAL,
+      `${imports}new(s().BrowserWindow)({webPreferences:{preload:"./preload.js"}});s().ipcMain.handle("ready",()=>{});`,
+      `${helper},${DEFINE};${entry}`,
+    ).replace("n.n=e=>e&&e.__esModule?()=>e.default:()=>e;", "");
+  const facts = (source: string) => {
+    const { browser_windows: windows, ipc } = electronOf(source);
+    return [
+      ...windows.map(
+        ({ loader_authority: authority }) => authority ?? "proven",
+      ),
+      ...ipc.map(({ channel }) => channel),
+    ];
+  };
+
+  it.each([
+    ["minified", {}],
+    ["readable", { helper: READABLE }],
+    ["ES5", { helper: ES5 }],
+    ["nested", { imports: "var s=n.n(n(45840));" }],
+    ["inlined external", { imports: HOST }],
+    [
+      "invoked entry",
+      { entry: '(()=>{"use strict";n(100)})();', imports: HOST },
+    ],
+  ])("finds the window and handler with the %s form", (_name, parts) => {
+    const source = bundle(parts);
+    const opened: string[] = [];
+    runInNewContext(source, {
+      require: () => ({
+        BrowserWindow: class {
+          constructor() {
+            opened.push("window");
+          }
+        },
+        ipcMain: { handle: (channel: string) => opened.push(channel) },
+      }),
+    });
+    expect(opened).toEqual(["window", "ready"]);
+    expect(facts(source)).toEqual(["proven", "ready"]);
+  });
+
+  it.each([
+    [
+      "returns another function",
+      {
+        helper: MINIFIED.replace("{a:t}),t}", "{a:t}),()=>local}"),
+      },
+    ],
+    [
+      "selects another value",
+      { helper: MINIFIED.replace("()=>e;", "()=>local;") },
+    ],
+    [
+      "runs another statement",
+      { helper: MINIFIED.replace("return n.d", "t=hook(e);return n.d") },
+    ],
+    [
+      "passes its getter elsewhere",
+      { helper: MINIFIED.replace("n.d(t,{a:t})", "hook(t,{a:t})") },
+    ],
+    ["is async", { helper: MINIFIED.replace("=e=>", "=async e=>") }],
+    ["is replaced", { entry: "n.n=e=>()=>local;n(100);" }],
+    ["is installed after the entry", { helper: `n(100),${MINIFIED}` }],
+    ["receives a reassigned binding", { imports: `${HOST}e1=local;` }],
+    [
+      "receives a binding before its initializer",
+      { imports: "var s=n.n(e1),e1=n(45840);" },
+    ],
+    ["receives another module", { imports: 'var e1=require("fs"),s=n.n(e1);' }],
+    [
+      "receives a member of the module",
+      { imports: 'var e1=require("electron").remote,s=n.n(e1);' },
+    ],
+  ])("does not infer Electron when the helper %s", (_name, parts) => {
+    expect(facts(bundle(parts))).toEqual([]);
+  });
+
+  it("keeps the default import a candidate behind an unproven loader", () => {
+    expect(facts(bundle({ entry: "hook(m);n(100);" }))).toEqual([
+      "candidate",
+      "ready",
+    ]);
+    expect(facts(bundle({ imports: HOST, entry: "hook(m);n(100);" }))).toEqual([
+      "candidate",
+      "ready",
+    ]);
+  });
+});
+
 describe("Webpack loader alias bounds", () => {
   const getterSource = (initializers: readonly string[], selection = "") =>
     bootstrap(

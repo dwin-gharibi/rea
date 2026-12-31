@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Find Electron windows and IPC handlers in webpack and Rspack bundles whose source uses `import electron from "electron"`.
+
 - Follow Electron IPC wrappers exported from another module in minified webpack bundles, whose runtime helpers are joined by commas.
 
 - Let a cancelled JVM member page read return while a previous file close is retried. [#26916](https://github.com/morluto/rea/pull/26916) Thanks @XiaoBinGan.
