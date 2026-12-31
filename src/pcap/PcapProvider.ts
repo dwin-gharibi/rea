@@ -56,6 +56,7 @@ import {
   type WiresharkExecutableIdentity,
 } from "./PcapConfiguration.js";
 import {
+  countSelectedFrames,
   finalizeTsharkWithDns,
   isWiresharkWholeFileType,
   parseCapinfosOutput,
@@ -1284,8 +1285,45 @@ export class PcapProvider {
         "DNS wire identity extraction was not run because first-pass process cleanup remains unconfirmed; DNS coverage remains unknown";
     }
     if (dnsLimitation !== undefined) fields = { ...fields, partial: true };
+    let recordsDissected: typeof dissected | undefined;
+    let nonPacketRecords = 0;
+    if (
+      fields.packetCount > metadata.packetCount &&
+      dissected.cleanup === undefined &&
+      dnsDissected?.cleanup === undefined
+    ) {
+      recordsDissected = await this.run(
+        "inspect_pcap_capture",
+        "tshark",
+        selection.tshark.command,
+        [
+          "-n",
+          "-r",
+          snapshot.path,
+          "-T",
+          "fields",
+          `--temp-dir=${snapshot.configurationPath}`,
+          "-Y",
+          "!frame.encap_type",
+          "-e",
+          "frame.number",
+        ],
+        tsharkLimits,
+        signal,
+        snapshot,
+        path,
+      );
+      try {
+        nonPacketRecords = countSelectedFrames(
+          recordsDissected.stdout,
+          fields.packetCount,
+        );
+      } catch (cause) {
+        throw withOutputCleanup(cause, recordsDissected);
+      }
+    }
     await snapshot.verify(identity, path, signal);
-    if (fields.packetCount !== metadata.packetCount)
+    if (fields.packetCount - nonPacketRecords !== metadata.packetCount)
       throw new AnalysisProtocolError(
         `capinfos counted ${String(metadata.packetCount)} packets but tshark returned ${String(fields.packetCount)}`,
         {
@@ -1307,7 +1345,11 @@ export class PcapProvider {
         capture_duration_seconds: metadata.captureDurationSeconds,
         diagnostics: {
           capinfos_stderr: info.stderr,
-          tshark_stderr: [dissected.stderr, dnsDissected?.stderr ?? ""]
+          tshark_stderr: [
+            dissected.stderr,
+            dnsDissected?.stderr ?? "",
+            recordsDissected?.stderr ?? "",
+          ]
             .filter(Boolean)
             .join("\n"),
         },
@@ -1339,6 +1381,11 @@ export class PcapProvider {
         "DNS address attribution requires one wire-identified question in one decoded DNS message; declared truncation marks coverage partial. Only matching answer owners or unambiguous answer-section CNAME chains are associated. Authority, additional, unrelated and ambiguous addresses are retained separately as unattributed; these packet-local relationships do not prove final resolution",
         "Only bytes present in the saved capture are examined; encryption and capture truncation can hide higher-level fields",
         "HTTP URI inventory examines decoded HTTP/1 and HTTP/2 request fields; HTTP/3 URI semantics are outside this profile",
+        ...(nonPacketRecords > 0
+          ? [
+              `${String(nonPacketRecords)} record(s) in the capture are not packets, such as pcapng custom blocks, system calls or systemd journal entries; packet_count excludes them and protocol_distribution counts every record TShark dissects`,
+            ]
+          : []),
         ...(fields.partial
           ? [
               "One or more projected categories were capped, credential-bearing URIs were omitted or coalesced, DNS messages declare truncation, or DNS address attribution or HTTP URI targets remain unresolved; counts retain the examined totals",
@@ -1356,8 +1403,9 @@ export class PcapProvider {
           : []),
       ],
     };
-    const cleanupCommand =
-      dissected.cleanup !== undefined ? dissected : dnsDissected;
+    const cleanupCommand = [dissected, dnsDissected, recordsDissected].find(
+      (command) => command?.cleanup !== undefined,
+    );
     if (cleanupCommand?.cleanup !== undefined) {
       const full = pcapResultSchemas.inspect_pcap_capture.parse({
         client,

@@ -96,6 +96,7 @@ export interface PcapStubToolsOptions {
   readonly dnsJson?: string;
   readonly tsharkJson?: string;
   readonly capinfosText?: string;
+  readonly nonPacketFrames?: string;
   readonly httpAbsoluteUriOnly?: boolean;
   readonly http2Uri?: boolean;
   readonly invalidTsharkStream?: "stdout" | "stderr";
@@ -149,6 +150,12 @@ if [ "$1" = "--version" ]; then
   ${options.invalidTsharkVersionStream === "stdout" ? `printf '\\377'` : options.invalidTsharkVersionStream === "stderr" ? `printf '\\377' >&2` : ""}
   exit 0
 fi
+case " $* " in
+  *" -T fields "*" -Y !frame.encap_type -e frame.number "*)
+    printf '%s' '${options.nonPacketFrames ?? ""}'
+    exit 0
+    ;;
+esac
 [ "$1" = "-n" ] && [ "$2" = "-r" ] && [ "$4" = "-T" ] && [ "$5" = "json" ] || exit 2
 case " $* " in
   *" -x "*)

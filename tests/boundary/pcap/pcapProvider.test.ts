@@ -189,6 +189,119 @@ it.each([0, 1])(
   },
 );
 
+const recordsJson = (stacks: readonly string[]): string =>
+  JSON.stringify(
+    stacks.map((stack, index) => ({
+      _source: {
+        layers: {
+          "frame.number": [String(index + 1)],
+          "frame.protocols": [stack],
+          ...(stack.startsWith("eth:")
+            ? { "ip.src": ["192.0.2.1"], "ip.dst": ["192.0.2.2"] }
+            : {}),
+        },
+      },
+    })),
+  );
+
+const capinfosCount = (count: number): string =>
+  `File type: pcapng\nFile encapsulation: ether\nNumber of packets: ${String(count)}\n`;
+
+it.each([
+  {
+    name: "custom blocks before packets",
+    stacks: ["data", "data", "eth:ethertype:ip:tcp", "eth:ethertype:ip:tcp"],
+    nonPacketFrames: "1\n2\n",
+    packets: 2,
+    endpoints: 2,
+    records: 2,
+  },
+  {
+    name: "a record between packets",
+    stacks: ["eth:ethertype:ip:tcp", "systemd_journal", "eth:ethertype:ip:tcp"],
+    nonPacketFrames: "2\r\n",
+    packets: 2,
+    endpoints: 2,
+    records: 1,
+  },
+  {
+    name: "only systemd journal entries",
+    stacks: ["systemd_journal", "systemd_journal", "systemd_journal"],
+    nonPacketFrames: "1\n2\n3\n",
+    packets: 0,
+    endpoints: 0,
+    records: 3,
+  },
+])(
+  "summarizes a capture holding $name",
+  async ({ stacks, nonPacketFrames, packets, endpoints, records }) => {
+    const { provider, root } = await providerWith({
+      tsharkJson: recordsJson(stacks),
+      nonPacketFrames,
+      capinfosText: capinfosCount(packets),
+    });
+    const result = await inspectCapture(provider, root);
+    if (!result.ok) throw result.error;
+    expect(
+      pcapResultSchemas.inspect_pcap_capture.parse(result.value.result),
+    ).toMatchObject({
+      packet_count: packets,
+      endpoint_count: endpoints,
+      protocol_count: new Set(stacks).size,
+      coverage: "complete",
+    });
+    expect(result.value.limitations).toContainEqual(
+      expect.stringMatching(
+        new RegExp(`^${String(records)} record\\(s\\) in the capture`, "u"),
+      ),
+    );
+  },
+);
+
+it.each([
+  { name: "too few non-packet records", nonPacketFrames: "1\n" },
+  { name: "no non-packet records", nonPacketFrames: "" },
+  { name: "too many non-packet records", nonPacketFrames: "1\n2\n3\n" },
+])(
+  "keeps the packet-count mismatch when TShark reports $name",
+  async ({ nonPacketFrames }) => {
+    const { provider, root } = await providerWith({
+      tsharkJson: recordsJson(["data", "data", "eth:ethertype:ip:tcp"]),
+      nonPacketFrames,
+      capinfosText: capinfosCount(1),
+    });
+    const result = await inspectCapture(provider, root);
+    if (result.ok) throw new Error("Expected contradictory counts");
+    expect(projectAnalysisError(result.error)).toMatchObject({
+      code: "unreadable_output",
+      details: {
+        diagnostics: {
+          reason: "packet_count_mismatch",
+          capinfos_packet_count: 1,
+          tshark_packet_count: 3,
+        },
+      },
+    });
+  },
+);
+
+it("does not run another TShark pass when both packet counts agree", async () => {
+  const formats: (string | undefined)[] = [];
+  const { provider, root } = await providerWith({
+    tsharkJson: recordsJson(["eth:ethertype:ip:tcp"]),
+    capinfosText: capinfosCount(1),
+    launcher: (spawn) => {
+      const at = spawn.arguments.indexOf("-T");
+      if (at >= 0) formats.push(spawn.arguments[at + 1]);
+      return spawnOwnedProviderProcess(spawn);
+    },
+  });
+  const result = await inspectCapture(provider, root);
+  if (!result.ok) throw result.error;
+  expect(formats).toEqual(["json"]);
+  expect(result.value.limitations.join("\n")).not.toContain("not packets");
+});
+
 it("retains both observed digests when capinfos disagrees with the snapshot", async () => {
   const reported = "0".repeat(64);
   const { provider, root } = await providerWith({

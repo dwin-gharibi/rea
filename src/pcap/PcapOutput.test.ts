@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { AnalysisCancelledError } from "../domain/analysisErrorCore.js";
 import { ProviderCleanupError } from "../domain/providerCleanupError.js";
 import {
+  countSelectedFrames,
   finalizeTsharkWithDns,
   parseCapinfosOutput,
   prepareTsharkBaseOutput,
@@ -649,3 +650,21 @@ it("refuses tshark JSON above producer_limits.output_bytes and admits it when ra
     prepareTsharkBaseOutput(text, undefined, text.length),
   ).resolves.toMatchObject({ fallback: { endpointCount: 1 } });
 });
+
+it.each([
+  ["", 0],
+  ["1\n", 1],
+  ["1\r\n3\r\n", 2],
+  ["1\n2\n3", 3],
+])("counts the frames selected by %j", (stdout, expected) => {
+  expect(countSelectedFrames(stdout, 3)).toBe(expected);
+});
+
+it.each(["0\n", "01\n", "x\n", "\n1\n", "2\n1\n", "1\n1\n", "4\n"])(
+  "refuses malformed selected frame numbers %j",
+  (stdout) => {
+    expect(() => countSelectedFrames(stdout, 3)).toThrow(
+      /selected frame numbers/u,
+    );
+  },
+);

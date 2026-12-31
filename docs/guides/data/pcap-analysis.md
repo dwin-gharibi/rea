@@ -114,6 +114,14 @@ complete examined coverage; it does not establish the absence of network traffic
 TLS SNI is recorded handshake metadata,
 not process identity or proof of the destination's authenticity.
 
+A capture can also hold records that are not packets, such as pcapng custom
+blocks, system calls and systemd journal entries. `packet_count` is the
+`capinfos` count and excludes them; `protocol_distribution` counts every record
+TShark dissects. When TShark lists more records than `capinfos` counts packets,
+REA asks TShark which records lack a packet encapsulation type and names their
+number in the limitations. Any other difference between the two counts is an
+unreadable-output error.
+
 All examined inventories are retained within the resource budget; no fixed
 200/100/50-item truncation is applied. HTTP transport credentials are excluded
 without rewriting other URI bytes; ambiguous credential spans cause omission.

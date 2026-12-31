@@ -176,6 +176,24 @@ export const parseCapinfosOutput = (stdout: string): CapinfosMetadata => {
   };
 };
 
+export const countSelectedFrames = (
+  stdout: string,
+  frameCount: number,
+): number => {
+  const lines = stdout.split(/\r?\n/u);
+  if (lines.at(-1) === "") lines.pop();
+  let previous = 0;
+  for (const line of lines) {
+    const frame = /^[1-9]\d*$/u.test(line) ? Number(line) : 0;
+    if (frame <= previous || frame > frameCount)
+      return protocolFailure(
+        "selected frame numbers are malformed, out of order or outside the capture inventory",
+      );
+    previous = frame;
+  }
+  return lines.length;
+};
+
 export interface TsharkFields {
   readonly endpoints: { address: string; port: null; packet_count: number }[];
   readonly endpointCount: number;
