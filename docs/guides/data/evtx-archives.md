@@ -128,6 +128,8 @@ File order is oldest first only in a log that has not wrapped. A wrapped log
 reuses its oldest chunks, so newer records can sit in earlier slots. In that
 case, use the record identifiers in `chunks[]` to find the newest chunk; the
 ordinal of its first record is the sum of `events` over the chunks before it.
+The file header of a wrapped log can name a last chunk directly before its first
+chunk, such as first 9 and last 8 of 16. REA accepts that pair as complete.
 
 Check `page.returned` before interpreting XML coverage. An `--offset` at or
 beyond `page.total` succeeds with an empty page and `next_offset: null`.
@@ -166,7 +168,8 @@ when the check is enabled and the stated bounds are valid. A mismatch reports
 listed. This check covers the region as a whole. A stored file-header
 checksum that does not match its first 120 bytes, a dirty flag (the log was not
 cleanly closed, so its chunk count and tail records may be stale), first and last
-chunk numbers that do not span the declared chunk count, and, on a clean walk
+chunk numbers that neither span the declared chunk count nor describe a wrapped
+log, and, on a clean walk
 that observed records, a next record identifier that is not one past the
 highest observed record identifier are each diagnostics and make coverage
 `partial`; the readable records are still listed. A full flag is named in

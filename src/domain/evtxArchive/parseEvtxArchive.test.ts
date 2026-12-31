@@ -868,6 +868,52 @@ describe("parseEvtxArchive file header", () => {
   });
 });
 
+describe("parseEvtxArchive wrapped chunk ring", () => {
+  const ring = (first: bigint, last: bigint): Buffer => {
+    const log = evtx([
+      chunk(0, [record(5)]),
+      chunk(1, [record(6)]),
+      chunk(2, [record(3)]),
+      chunk(3, [record(4)]),
+    ]);
+    log.writeBigUInt64LE(first, 0x08);
+    log.writeBigUInt64LE(last, 0x10);
+    log.writeBigUInt64LE(7n, 0x18);
+    return sealFileHeader(log);
+  };
+
+  it.each([
+    [1n, 0n],
+    [2n, 1n],
+    [3n, 2n],
+  ])("accepts first chunk %i directly after last chunk %i", (first, last) => {
+    const archive = parsed(ring(first, last));
+    expect(archive.diagnostics).toEqual([]);
+    expect(archive.source_coverage.status).toBe("complete-within-scope");
+    expect(archive.events.map((event) => event.event_record_id)).toEqual([
+      "5",
+      "6",
+      "3",
+      "4",
+    ]);
+  });
+
+  it.each([
+    [0n, 0xffffffffffffffffn],
+    [2n, 0n],
+    [3n, 1n],
+    [2n, 2n],
+    [4n, 3n],
+    [5n, 4n],
+  ])("diagnoses first chunk %i with last chunk %i", (first, last) => {
+    const archive = parsed(ring(first, last));
+    expect(archive.diagnostics.map((entry) => entry.code)).toEqual([
+      "chunk-number-mismatch",
+    ]);
+    expect(archive.source_coverage.status).toBe("partial");
+  });
+});
+
 describe("EVTX source fidelity", () => {
   it.each([8, 127])(
     "classifies a %i-byte signed header as truncated EVTX",

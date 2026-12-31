@@ -495,12 +495,16 @@ export const parseEvtxArchive = (
   const usedSlotCount = chunkCount - unusedSlots.size;
   const firstChunkNumber = header.word(0x08, 64);
   const lastChunkNumber = header.word(0x10, 64);
+  const wrappedRing =
+    firstChunkNumber < BigInt(declaredChunkCount) &&
+    lastChunkNumber + 1n === firstChunkNumber;
   const spanMatches =
     declaredChunkCount === 0
       ? firstChunkNumber === 0n &&
         (lastChunkNumber === 0xffffffffffffffffn ||
           (lastChunkNumber === 0n && usedSlotCount === 0))
-      : lastChunkNumber - firstChunkNumber + 1n === BigInt(declaredChunkCount);
+      : wrappedRing ||
+        lastChunkNumber - firstChunkNumber + 1n === BigInt(declaredChunkCount);
   if (!spanMatches)
     diagnose(
       state,
