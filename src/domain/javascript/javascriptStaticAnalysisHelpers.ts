@@ -13,6 +13,7 @@ import type {
 import {
   readExactJavaScriptLiteral,
   stringValue,
+  semanticFinalObjectStringProperty,
   semanticStaticPropertyKey,
   semanticStaticPropertyName,
   unwrapJavaScriptExpression,
@@ -809,6 +810,19 @@ const isKeyedCollectionReceiver = (callee: t.Node): boolean => {
   );
 };
 
+const REQUEST_CONFIG_CALL = /^axios$|(?:^|\.)(?:ajax|request)$/u;
+
+const requestConfigUrl = (
+  argument: Parameters<typeof argumentNode>[0],
+): string | undefined => {
+  const node = argumentNode(argument);
+  if (node === undefined) return undefined;
+  const config = unwrapJavaScriptExpression(node).node;
+  return t.isObjectExpression(config)
+    ? semanticFinalObjectStringProperty(config, "url")
+    : undefined;
+};
+
 export interface JavaScriptEndpointArgument {
   readonly kind: "endpoint" | "candidate";
   readonly value: string;
@@ -843,6 +857,12 @@ export const endpointArgument = (
     if (value === undefined) return undefined;
     return { kind: "candidate", value };
   }
+  if (REQUEST_CONFIG_CALL.test(name)) {
+    const configUrl = requestConfigUrl(args[0]);
+    if (configUrl !== undefined) return candidate(configUrl);
+  }
+  if (/^axios$|(?:^|\.)ajax$/u.test(name))
+    return candidate(stringValue(args[0]));
   const method = ["get", "post", "put", "patch", "delete", "request"].find(
     (candidate) => name === candidate || name.endsWith(`.${candidate}`),
   );

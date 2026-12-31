@@ -645,6 +645,13 @@ target. In both `analyze_javascript_application` and `analyze_web_bundle`,
 `request("get", "/api/users")` contributes `/api/users` as the network endpoint
 candidate. When the target is computed, the method token remains the candidate.
 
+Request configuration objects, as in axios and `jQuery.ajax`, name the target in
+their `url` property. `axios({ url })`, `api.request({ url })` and
+`$.ajax({ url })` contribute that literal as a network endpoint candidate, and so
+do the string forms `axios("/api")` and `$.ajax("/api")`. A computed `url`
+contributes no candidate. Neither does a bare `axios(...)` call whose binding the
+bundler renamed.
+
 RPC client syntax also contributes network endpoint candidates, in both
 `analyze_javascript_application` and `analyze_web_bundle`, distinguished by
 `mechanism`:
