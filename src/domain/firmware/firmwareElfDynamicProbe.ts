@@ -695,7 +695,13 @@ const loadBaseCandidates = async (
   if (deltaBig <= -BigInt(bytes.length) || deltaBig >= BigInt(bytes.length))
     return { candidates: [], omitted: 0 };
   const delta = Number(deltaBig);
-  const first = Math.max(0, -delta);
+  const alignment = layout.elfClass / 8;
+  const lowest = Math.max(0, -delta);
+  const alignedAt = Number(
+    (symtabAddress + BigInt(tableOffset)) % BigInt(alignment),
+  );
+  const first =
+    lowest + ((alignedAt - (lowest % alignment) + alignment) % alignment);
   const last = Math.min(
     bytes.length - 2 * layout.sym,
     bytes.length - strsz - delta,
@@ -707,7 +713,7 @@ const loadBaseCandidates = async (
   }[] = [];
   let undecoded = 0;
   let attempts = 0;
-  for (let symtab = first; symtab <= last; symtab += 1) {
+  for (let symtab = first; symtab <= last; symtab += alignment) {
     if (symtab !== first && ((symtab - first) & 0xffff) === 0) await pause();
     const strtab = symtab + delta;
     if (bytes[strtab] !== 0 || bytes[strtab + strsz - 1] !== 0) continue;

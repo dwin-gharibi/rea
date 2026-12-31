@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Find the load base of RISC-V U-Boot images from their leftover ELF dynamic table. `inspect_firmware_architecture_candidates` no longer spends its placement attempts on addresses that misalign the table, and no longer lists such addresses.
+
 - Let a cancelled JVM member page read return while a previous file close is retried. [#26916](https://github.com/morluto/rea/pull/26916) Thanks @XiaoBinGan.
 
 - Let cancelled ELF note, dependency, unwind, build-config and kernel-module inspections return while a previous file close finishes. [#26897](https://github.com/morluto/rea/pull/26897) Thanks @XiaoBinGan.

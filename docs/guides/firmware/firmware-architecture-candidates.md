@@ -117,8 +117,9 @@ terminated by `DT_NULL` within 512 entries, name `DT_SYMTAB`, `DT_STRTAB` and
 `DT_STRSZ`, and declare the `DT_SYMENT` of its class.
 
 For each table, `load_base_candidates` lists the addresses of file offset 0
-under which symbol 0 is all zero, the string table starts and ends with NUL,
-and every symbol names a printable string in it. The symbol count comes from
+under which the dynamic table is aligned for its class (4 bytes in ELF32, 8 in
+ELF64), symbol 0 is all zero, the string table starts and ends with NUL, and
+every symbol names a printable string in it. The symbol count comes from
 `DT_HASH` when its table is in the file. Otherwise symbols are read until the
 first entry that does not decode, at most up to a following string table (the
 gap may also hold sections such as `.gnu.version`). At most 65,536 entries are

@@ -145,7 +145,7 @@ describe("scanElfDynamicTables", () => {
         file_offset: dynamic,
         elf_class: elfClass,
         byte_order: little ? "little" : "big",
-        omitted_load_base_candidates: elfClass === 64 ? null : 0,
+        omitted_load_base_candidates: 0,
       });
       const [candidate, ...others] = table!.load_base_candidates;
       for (const other of others)
@@ -416,6 +416,77 @@ describe("scanElfDynamicTables", () => {
     expect(table!.load_base_candidates).toHaveLength(4);
     expect(table!.omitted_load_base_candidates).toBeNull();
   }, 5_000);
+
+  it.each([
+    { elfClass: 64, little: true, lookAlikes: 70, shift: 1, skew: 0 },
+    { elfClass: 64, little: false, lookAlikes: 70, shift: 4, skew: 0 },
+    { elfClass: 64, little: true, lookAlikes: 3, shift: 4, skew: 4 },
+    { elfClass: 32, little: true, lookAlikes: 70, shift: 2, skew: 0 },
+    { elfClass: 32, little: false, lookAlikes: 3, shift: 3, skew: 0 },
+  ] as const)(
+    "skips $lookAlikes placements that misalign an ELF$elfClass table by $shift bytes (little-endian: $little, file offset skewed by $skew)",
+    async ({ elfClass, little, lookAlikes, shift, skew }) => {
+      const cellBytes = 64;
+      const stringsAt = 48;
+      const wide = elfClass === 64;
+      const symbolBytes = wide ? 24 : 16;
+      const real = (lookAlikes + 1) * cellBytes + skew;
+      const dynamic = real + cellBytes;
+      const base = 0x40200000n + BigInt(skew);
+      const bytes = Buffer.alloc(dynamic + 0x80, 0xff);
+      const put32 = (at: number, value: number) =>
+        little
+          ? bytes.writeUInt32LE(value, at)
+          : bytes.writeUInt32BE(value, at);
+      const putWord = (at: number, value: bigint) => {
+        if (!wide) put32(at, Number(value));
+        else if (little) bytes.writeBigUInt64LE(value, at);
+        else bytes.writeBigUInt64BE(value, at);
+      };
+      const offsets = Array.from(
+        { length: lookAlikes },
+        (_, index) => index * cellBytes + skew + shift,
+      );
+      for (const at of [...offsets, real]) {
+        bytes.fill(0, at, at + 2 * symbolBytes);
+        put32(at + symbolBytes, 1);
+        bytes[at + 28] = 0x12;
+        bytes.write("\0a\0", at + stringsAt, "latin1");
+      }
+      const wordBytes = wide ? 8 : 4;
+      [
+        [6n, base + BigInt(real)],
+        [5n, base + BigInt(real + stringsAt)],
+        [10n, 3n],
+        [11n, BigInt(symbolBytes)],
+        [0n, 0n],
+      ].forEach(([tag, value], index) => {
+        putWord(dynamic + 2 * index * wordBytes, tag!);
+        putWord(dynamic + (2 * index + 1) * wordBytes, value!);
+      });
+
+      const { items } = await scanElfDynamicTables(bytes, bytes.length);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({
+        file_offset: dynamic,
+        elf_class: elfClass,
+        omitted_load_base_candidates: 0,
+      });
+      expect(
+        items[0]!.load_base_candidates.map(
+          ({ base_address, dynamic_address }) => [
+            base_address,
+            dynamic_address,
+          ],
+        ),
+      ).toEqual([
+        [
+          `0x${base.toString(16)}`,
+          `0x${(base + BigInt(dynamic)).toString(16)}`,
+        ],
+      ]);
+    },
+  );
 
   it("finds nothing in zero-filled or patterned data", async () => {
     expect(
