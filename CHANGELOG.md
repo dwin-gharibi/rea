@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep reporting memory-mapped I/O accesses in `inspect_firmware_mmio` after floating-point and vector instructions, whose destination register was mistaken for the integer register with the same number.
+
 - Let a cancelled JVM member page read return while a previous file close is retried. [#26916](https://github.com/morluto/rea/pull/26916) Thanks @XiaoBinGan.
 
 - Let cancelled ELF note, dependency, unwind, build-config and kernel-module inspections return while a previous file close finishes. [#26897](https://github.com/morluto/rea/pull/26897) Thanks @XiaoBinGan.

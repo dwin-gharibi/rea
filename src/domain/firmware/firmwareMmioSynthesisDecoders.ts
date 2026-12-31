@@ -145,6 +145,21 @@ const RISCV_ABI_NAMES = [
 
 const riscvReg = (r: number): string => RISCV_ABI_NAMES[r] ?? `x${String(r)}`;
 
+const RISCV_INTEGER_RESULT_FP_FUNCT5: ReadonlySet<number> = new Set([
+  0x14, 0x18, 0x1c,
+]);
+
+const riscvWritesFloatRegister = (word: number): boolean => {
+  const opcode = word & 0x7f;
+  return (
+    opcode === 0x43 ||
+    opcode === 0x47 ||
+    opcode === 0x4b ||
+    opcode === 0x4f ||
+    (opcode === 0x53 && !RISCV_INTEGER_RESULT_FP_FUNCT5.has(word >>> 27))
+  );
+};
+
 interface StreamDecoderOptions {
   readonly bytes: Buffer;
   readonly scanOffset: number;
@@ -291,8 +306,13 @@ const decodeRiscvStream = (
         (opcode === 0x73 && funct3 === 0)
       ) {
         states.clear();
-      } else if (opcode === 0x07 || opcode === 0x27 || opcode === 0x0f) {
-        // Floating-point loads/stores and FENCE do not write integer GPRs.
+      } else if (
+        opcode === 0x07 ||
+        opcode === 0x27 ||
+        opcode === 0x0f ||
+        riscvWritesFloatRegister(word)
+      ) {
+        // Floating-point loads/stores/arithmetic and FENCE do not write integer GPRs.
       } else if (rd !== 0) {
         states.delete(rd);
       }
@@ -633,13 +653,14 @@ const decodeMips32Stream = (
     } else if (op === 0x2a || op === 0x2e) {
       // SWL / SWR store partial words without writing rt.
     } else if (
+      op === 0x13 ||
       op === 0x31 ||
       op === 0x33 ||
       op === 0x35 ||
       op === 0x39 ||
       op === 0x3d
     ) {
-      // LWC1 / PREF / LDC1 / SWC1 / SDC1 do not modify GPRs.
+      // COP1X / LWC1 / PREF / LDC1 / SWC1 / SDC1 do not modify GPRs.
     } else if (op === 0x00) {
       const funct = word & 0x3f;
       if (funct === 0x08 || funct === 0x09) {
@@ -945,15 +966,22 @@ const decodePpc32Stream = (
         xo10 === 407 ||
         xo10 === 467 ||
         xo10 === 470 ||
+        xo10 === 535 ||
         xo10 === 566 ||
         xo10 === 598 ||
+        xo10 === 599 ||
         xo10 === 662 ||
+        xo10 === 663 ||
+        xo10 === 727 ||
         xo10 === 854 ||
+        xo10 === 855 ||
+        xo10 === 887 ||
         xo10 === 918 ||
         xo10 === 982 ||
+        xo10 === 983 ||
         xo10 === 1014
       ) {
-        // Compares, non-update indexed stores, cache/TLB ops, barriers, and MTSPR/MTCRF/MTMSR write no GPR.
+        // Compares, non-update indexed stores and FP loads, cache/TLB ops, barriers, and MTSPR/MTCRF/MTMSR write no GPR.
       } else if (
         xo10 === 24 ||
         xo10 === 26 ||
@@ -1030,6 +1058,18 @@ const decodePpc32Stream = (
 };
 
 const arm64XReg = (r: number): string => (r === 31 ? "xzr" : `x${String(r)}`);
+
+const arm64SimdFpWritesInteger = (word: number): boolean => {
+  const opcode = (word >>> 16) & 0x7;
+  const vectorMove = (word & 0xbfe0_fc00) >>> 0;
+  return (
+    ((word & 0x5f20_fc00) === 0x1e20_0000 &&
+      (opcode < 2 || (opcode > 3 && opcode < 7))) ||
+    ((word & 0x5f20_0000) === 0x1e00_0000 && opcode < 2) ||
+    vectorMove === 0x0e00_2c00 ||
+    vectorMove === 0x0e00_3c00
+  );
+};
 
 const decodeArm64Stream = (
   options: StreamDecoderOptions,
@@ -1253,7 +1293,10 @@ const decodeArm64Stream = (
           if (rs !== 31) states.delete(rs);
         }
       }
-    } else {
+    } else if (
+      (word & 0x0e00_0000) !== 0x0e00_0000 ||
+      arm64SimdFpWritesInteger(word)
+    ) {
       const rd = word & 0x1f;
       if (rd !== 31) states.delete(rd);
     }

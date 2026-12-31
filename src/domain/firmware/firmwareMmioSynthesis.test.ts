@@ -410,6 +410,125 @@ describe("tracked register state", () => {
       expect(addresses(architecture, bytes, options)).toEqual(expected);
     },
   );
+
+  it("reports the store after GCC scales an RV32F reading in fa5 beside a base in a5", () => {
+    expect(
+      report(
+        "riscv32",
+        Buffer.concat([
+          littleEndian(0x6004_07b7),
+          halfWord(0x43d8),
+          littleEndian(0xd017_77d3, 0x10a7_f7d3, 0xc017_9753),
+          halfWord(0xc7d8),
+        ]),
+        { baseAddressHex: "0x20000000" },
+      ).accesses,
+    ).toMatchObject([
+      { address: "0x60040004", access_kind: "load" },
+      { address: "0x6004000c", access_kind: "store" },
+    ]);
+  });
+
+  const floatCases = {
+    riscv32: {
+      bytesAround: (word: number) =>
+        littleEndian(0x6004_07b7, word, 0x00e7_a623),
+      address: "0x6004000c",
+      keeps: {
+        "fmul.s fa5, fa5, fa0": 0x10a7_f7d3,
+        "fmadd.s fa5, fa5, fa0, fa1": 0x58a7_f7c3,
+        "fmsub.s fa5, fa5, fa0, fa1": 0x58a7_f7c7,
+        "fnmsub.s fa5, fa5, fa0, fa1": 0x58a7_f7cb,
+        "fnmadd.s fa5, fa5, fa0, fa1": 0x58a7_f7cf,
+        "fcvt.s.wu fa5, a4": 0xd017_77d3,
+        "fcvt.s.d fa5, fa4": 0x4017_77d3,
+        "fmv.w.x fa5, a4": 0xf007_07d3,
+      },
+      overwrites: {
+        "fcvt.wu.s a5, fa4, rtz": 0xc017_17d3,
+        "feq.s a5, fa4, fa3": 0xa0d7_27d3,
+        "fmv.x.w a5, fa4": 0xe007_07d3,
+        "fclass.s a5, fa4": 0xe007_17d3,
+      },
+    },
+    arm64: {
+      bytesAround: (word: number) =>
+        littleEndian(0x9004_8000, word, 0xb900_0402),
+      address: "0x9000004",
+      keeps: {
+        "fmul s0, s1, s2": 0x1e22_0820,
+        "fmadd d0, d1, d2, d3": 0x1f42_0c20,
+        "fcvtzu s0, s1": 0x7ea1_b820,
+        "fmov s0, #1.0": 0x1e2e_1000,
+        "ucvtf s0, w1": 0x1e23_0020,
+        "scvtf d0, x1": 0x9e62_0020,
+        "scvtf s0, w1, #4": 0x1e02_f020,
+        "fmov s0, w1": 0x1e27_0020,
+        "fmov v0.d[1], x1": 0x9eaf_0020,
+        "add v0.4s, v1.4s, v2.4s": 0x4ea2_8420,
+        "dup v0.4s, w1": 0x4e04_0c20,
+        "mov v0.s[1], w1": 0x4e0c_1c20,
+        "aese v0.16b, v1.16b": 0x4e28_4820,
+      },
+      overwrites: {
+        "fcvtzu w0, s1": 0x1e39_0020,
+        "fcvtns x0, d1": 0x9e60_0020,
+        "fcvtas w0, s1": 0x1e24_0020,
+        "fcvtps w0, s1": 0x1e28_0020,
+        "fmov w0, s1": 0x1e26_0020,
+        "fmov x0, v1.d[1]": 0x9eae_0020,
+        "fcvtzs w0, s1, #4": 0x1e18_f020,
+        "mov w0, v1.s[0]": 0x0e04_3c20,
+        "smov x0, v1.h[0]": 0x4e02_2c20,
+        "mov x0, v1.d[0]": 0x4e08_3c20,
+      },
+    },
+    mips32le: {
+      bytesAround: (word: number) =>
+        littleEndian(0x3c08_b802, word, 0xad0a_0004),
+      address: "0xb8020004",
+      keeps: {
+        "madd.s $f4, $f8, $f2, $f8": 0x4d08_1120,
+        "lwxc1 $f2, $t0($t1)": 0x4d28_0080,
+      },
+      overwrites: { "mfc1 $t0, $f2": 0x4408_1000 },
+    },
+    ppc32be: {
+      bytesAround: (word: number) => bigEndian(0x3c60_c3f9, word, 0x90c3_0004),
+      address: "0xc3f90004",
+      keeps: {
+        "lfsx f3, 0, r5": 0x7c60_2c2e,
+        "lfdx f3, 0, r5": 0x7c60_2cae,
+        "stfsx f3, 0, r5": 0x7c60_2d2e,
+        "stfdx f3, 0, r5": 0x7c60_2dae,
+        "stfiwx f3, 0, r5": 0x7c60_2fae,
+        "lfiwax f3, 0, r5": 0x7c60_2eae,
+        "lfiwzx f3, 0, r5": 0x7c60_2eee,
+      },
+      overwrites: { "lwzx r3, 0, r5": 0x7c60_282e },
+    },
+  } as const;
+
+  it.each(
+    Object.entries(floatCases).flatMap(
+      ([architecture, { bytesAround, address, keeps, overwrites }]) => [
+        ...Object.entries(keeps).map(([name, word]) => ({
+          name: `keeps the ${architecture} base across ${name}`,
+          architecture: architecture as keyof typeof floatCases,
+          bytes: bytesAround(word),
+          expected: [address],
+        })),
+        ...Object.entries(overwrites).map(([name, word]) => ({
+          name: `drops the ${architecture} base after ${name}`,
+          architecture: architecture as keyof typeof floatCases,
+          bytes: bytesAround(word),
+          expected: [],
+        })),
+      ],
+    ),
+  )("$name", ({ architecture, bytes, expected }) => {
+    expect(addresses(architecture, bytes)).toEqual(expected);
+  });
 });
 
 describe("CMSIS-SVD peripherals", () => {
