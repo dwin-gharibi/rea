@@ -20,11 +20,20 @@ import {
   range,
   sourceSlice,
 } from "./javascriptStaticAnalysisHelpers.js";
-import { semanticStaticPropertyName } from "./javascriptAstValues.js";
+import {
+  semanticStaticPropertyKey,
+  semanticStaticPropertyName,
+  unwrapJavaScriptExpression,
+} from "./javascriptAstValues.js";
 import { compositeKey } from "../unicodeCodePointOrder.js";
 import { sha256Hex } from "../../kernel/sha256Hex.js";
 import { evaluateSemanticExpression } from "./javascriptSemanticValues.js";
-import type { JavaScriptSemanticAnalysisState } from "./javascriptSemanticState.js";
+import { semanticReferenceChangedSinceDeclaration } from "./javascriptSemanticAnalysis.js";
+import {
+  resolveSemanticBindingState,
+  type JavaScriptSemanticAnalysisState,
+} from "./javascriptSemanticState.js";
+import { typeScriptEnumInitializer } from "./javascriptTypeScriptEnums.js";
 import type {
   JavaScriptAnalysisAccumulator,
   JavaScriptFindingContext,
@@ -146,14 +155,13 @@ export const finishElectronIpcChannels = (
       continue;
     const argument = accumulator.pendingIpcChannels.get(offset);
     if (argument === undefined) continue;
-    const channel = evaluateSemanticExpression(argument, state);
-    if (channel.status !== "literal" || typeof channel.value !== "string")
-      continue;
+    const channel = staticIpcChannel(argument, state);
+    if (channel === undefined) continue;
     accumulator.ipc[index] = {
       offset,
       value: {
         ...value,
-        channel: channel.value,
+        channel,
         channel_expression: null,
         channel_basis: "static-value",
       },
@@ -161,6 +169,48 @@ export const finishElectronIpcChannels = (
     accumulator.unknownFindings -= 1;
   }
   accumulator.pendingIpcChannels.clear();
+};
+
+const staticIpcChannel = (
+  argument: t.Node,
+  state: JavaScriptSemanticAnalysisState,
+): string | undefined => {
+  const evaluated = evaluateSemanticExpression(argument, state);
+  const value =
+    evaluated.status === "literal"
+      ? evaluated.value
+      : typeScriptEnumMember(argument, state);
+  return typeof value === "string" ? value : undefined;
+};
+
+const typeScriptEnumMember = (
+  argument: t.Node,
+  state: JavaScriptSemanticAnalysisState,
+): unknown => {
+  const member = unwrapJavaScriptExpression(argument).node;
+  if (!t.isMemberExpression(member)) return undefined;
+  const root = unwrapJavaScriptExpression(member.object).node;
+  const key = semanticStaticPropertyKey(member.property, member.computed);
+  const binding = t.isIdentifier(root)
+    ? resolveSemanticBindingState(state, root, root.name)
+    : undefined;
+  if (key === null || binding === undefined) return undefined;
+  const enumeration = typeScriptEnumInitializer(binding, state);
+  if (
+    enumeration?.value.kind !== "record" ||
+    enumeration.call.end == null ||
+    root.start == null ||
+    enumeration.call.end > root.start ||
+    semanticReferenceChangedSinceDeclaration(
+      state,
+      root,
+      root,
+      enumeration.call,
+    )
+  )
+    return undefined;
+  const value = enumeration.value.values.get(key);
+  return value?.kind === "literal" ? value.value : undefined;
 };
 
 const scopedIpcDescriptor = (

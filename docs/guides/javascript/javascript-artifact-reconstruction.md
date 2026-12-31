@@ -915,8 +915,9 @@ export written through such an alias do not see that write. Recovered Electron
 paths retain source ranges, module identities, literal channels and branch
 conditions as static candidates. A channel the IPC call site itself
 determines, such as a local constant, resolves that call's observation rather
-than adding a second one. A member of a compiled TypeScript enum counts as such
-a constant when the binding's only definition is the enum initializer that tsc,
+than adding a second one, whether or not a wrapper trace reaches that call. A
+member of a compiled TypeScript enum counts as such a constant when the
+binding's only definition is the enum initializer that tsc,
 Babel or esbuild emits: one function call that assigns string or number
 literals to fixed keys of a fresh object. Any other write to the enum or
 through an alias of it, a call that receives the enum before the read or at an

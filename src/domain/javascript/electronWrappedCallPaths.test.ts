@@ -966,6 +966,104 @@ it.each([
     expect(result.parse_status).toBe("partial");
   },
 );
+const tscChannels = `var Channel;(function (Channel) { Channel["Ping"] = "app:ping"; Channel[Channel["Count"] = 1] = "Count"; })(Channel || (Channel = {}));`;
+const handlePing = "electron.ipcMain.handle(Channel.Ping, () => 1);";
+it.each([
+  ["tsc", tscChannels],
+  [
+    "minified tsc",
+    `var Channel;(function(e){e.Ping="app:ping"})(Channel||(Channel={}));`,
+  ],
+  [
+    "Babel",
+    `var Channel = /*#__PURE__*/function (Channel) { Channel["Ping"] = "app:ping"; return Channel; }(Channel || {});`,
+  ],
+  [
+    "esbuild",
+    `var Channel = /* @__PURE__ */ ((Channel2) => { Channel2["Ping"] = "app:ping"; return Channel2; })(Channel || {});`,
+  ],
+])(
+  "resolves %s enum member channels at direct IPC calls",
+  (_emitter, source) => {
+    const analyze = (declaration: string) =>
+      analyzeJavaScriptStaticSource(`
+    const electron = require("electron");
+    ${declaration}
+    ${handlePing}
+    electron.app.whenReady().then(() => {
+      electron.ipcMain.on(Channel["Ping"], () => {});
+    });
+    function ping() { electron.ipcRenderer.send(Channel.Ping); }
+    electron.ipcRenderer.invoke("app:plain");
+  `);
+    const result = analyze(source);
+    const resolved = (side: string, operation: string) =>
+      expect.objectContaining({
+        side,
+        operation,
+        channel: "app:ping",
+        channel_expression: null,
+        channel_basis: "static-value",
+      });
+    expect(result.electron.ipc).toEqual([
+      resolved("main", "handle"),
+      resolved("main", "on"),
+      resolved("renderer", "send"),
+      expect.objectContaining({ operation: "invoke", channel: "app:plain" }),
+    ]);
+    expect(result.analysis_coverage).toEqual(
+      analyze(`const Channel = { Ping: "app:ping" };`).analysis_coverage,
+    );
+  },
+);
+it("keeps a direct IPC channel that precedes a later enum write", () => {
+  const result = analyzeJavaScriptStaticSource(
+    `const electron=require("electron");${tscChannels}${handlePing}Channel.Ping=runtimeChannel;`,
+  );
+  expect(result.electron.ipc).toEqual([
+    expect.objectContaining({ channel: "app:ping" }),
+  ]);
+});
+it.each([
+  ["another member write", `${tscChannels}Channel.Ping=other;${handlePing}`],
+  [
+    "a write through an alias",
+    `${tscChannels}const alias=Channel;alias.Ping=other;${handlePing}`,
+  ],
+  [
+    "a call that receives the enum",
+    `${tscChannels}configure(Channel);${handlePing}`,
+  ],
+  [
+    "a write at an unordered point",
+    `${tscChannels}function register(){${handlePing}}function change(){Channel.Ping=other}`,
+  ],
+  ["a read before the initializer", `${handlePing}${tscChannels}`],
+  [
+    "a parameter that shadows the enum",
+    `${tscChannels}function register(Channel){${handlePing}}`,
+  ],
+  [
+    "an enum stored on exports",
+    `${tscChannels.replace("(Channel = {})", "(exports.Channel = Channel = {})")}${handlePing}`,
+  ],
+  ["a computed key", `${tscChannels}${handlePing.replace(".Ping", "[key]")}`],
+  ["a missing member", `${tscChannels}${handlePing.replace("Ping", "Pong")}`],
+  ["a number member", `${tscChannels}${handlePing.replace("Ping", "Count")}`],
+])("keeps a direct IPC channel unresolved for %s", (_reason, source) => {
+  const result = analyzeJavaScriptStaticSource(
+    `const electron=require("electron");${source}`,
+  );
+  expect(result.electron.ipc).toEqual([
+    expect.objectContaining({
+      channel: null,
+      channel_expression: expect.stringContaining("Channel"),
+    }),
+  ]);
+  expect(result.analysis_coverage.semantics.unknown_findings).toBeGreaterThan(
+    0,
+  );
+});
 it("resolves an enum member channel in a bundle module factory", () => {
   const result = analyzeJavaScriptStaticSource(
     bundle(
