@@ -777,7 +777,7 @@ describe("parseFirmwareVectorTable ARM A/R, AVR, and M68000", () => {
 
   it("disassembles AVR 4-byte JMP and 2-byte RJMP/RETI flash interrupt vectors", () => {
     const svd = parseSvdInterruptMap(
-      "<device><peripherals><peripheral><name>EXT</name><interrupt><name>INT0</name><value>0</value></interrupt></peripheral></peripherals></device>",
+      "<device><peripherals><peripheral><name>EXT</name><interrupt><name>INT0</name><value>1</value></interrupt></peripheral></peripherals></device>",
     );
     if (!svd.ok) throw svd.error;
 
@@ -813,18 +813,83 @@ describe("parseFirmwareVectorTable ARM A/R, AVR, and M68000", () => {
       target_code_address: "0x80",
     });
     expect(r.avr_slots[1]).toMatchObject({
-      irq_number: 0,
+      irq_number: 1,
       name: "INT0",
       name_basis: "explicit_profile",
       encoding: "rjmp",
       target_code_address: "0x46",
     });
     expect(r.avr_slots[3]).toMatchObject({
-      irq_number: 2,
+      irq_number: 3,
       encoding: "reti",
       target_code_address: null,
     });
   });
+
+  it.each([
+    ["4-byte JMP", 4, [0x940c, 0x0034], [0x940c, 0x0046]],
+    ["2-byte RJMP", 2, [0xc033], [0xc040]],
+  ] as const)(
+    "binds SVD interrupt values to AVR vector numbers in %s tables",
+    (_label, width, resetWords, handlerWords) => {
+      const interrupts = [
+        ["RESET", 0],
+        ["INT0", 1],
+        ["INT1", 2],
+        ["TIMER0_OVF", 16],
+        ["USART_RX", 18],
+        ["SPM_READY", 25],
+      ] as const;
+      const svd = parseSvdInterruptMap(
+        `<device><peripherals><peripheral><name>CPU</name>${interrupts
+          .map(
+            ([name, value]) =>
+              `<interrupt><name>${name}</name><value>${String(value)}</value></interrupt>`,
+          )
+          .join("")}</peripheral></peripherals></device>`,
+      );
+      if (!svd.ok) throw svd.error;
+      const table = Buffer.alloc(26 * width);
+      for (let slot = 0; slot < 26; slot += 1)
+        for (const [index, word] of (slot === 0
+          ? resetWords
+          : handlerWords
+        ).entries())
+          table.writeUInt16LE(word, slot * width + index * 2);
+
+      const parsed = parseTable(table, {
+        architecture: "avr",
+        avrSlotBytes: width,
+        maxEntries: 26,
+        svdSupplied: true,
+        svdMap: svd.value.byIrq,
+        svdSkipped: [],
+      });
+
+      if (!parsed.ok) throw parsed.error;
+      const named = parsed.value.avr_slots
+        .filter((slot) => slot.name !== null)
+        .map((slot) => [slot.name, slot.slot_index, slot.irq_number]);
+      expect(named).toEqual([
+        ["RESET", 0, null],
+        ["INT0", 1, 1],
+        ["INT1", 2, 2],
+        ["TIMER0_OVF", 16, 16],
+        ["USART_RX", 18, 18],
+        ["SPM_READY", 25, 25],
+      ]);
+      expect(parsed.value.avr_slots[1]).toMatchObject({
+        name_basis: "explicit_profile",
+        peripheral_name: "CPU",
+      });
+      expect(parsed.value.svd_interrupts).toEqual({
+        supplied: true,
+        mapped_irq_count: 5,
+        ambiguous_irq_count: 0,
+        unmapped_active_irq_count: 20,
+      });
+    },
+  );
 
   it("decodes Motorola 68000 big-endian exception, autovector, TRAP, and user vectors while flagging odd addresses", () => {
     const buf = Buffer.alloc(68 * 4, 0);
@@ -991,7 +1056,7 @@ describe("parseFirmwareVectorTable ARM A/R, AVR, and M68000", () => {
       expect(avrMixedRes.value.avr_slot_bytes).toBe(4);
       expect(avrMixedRes.value.avr_slots).toHaveLength(3);
       expect(avrMixedRes.value.avr_slots[2]).toMatchObject({
-        irq_number: 1,
+        irq_number: 2,
         encoding: "jmp",
         target_code_address: "0x100",
       });

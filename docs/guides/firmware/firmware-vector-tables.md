@@ -156,8 +156,10 @@ changes `slot_count` from 2 to 3.
   as `unrecognized`.
 - CMSIS-SVD `<interrupt>` values are bound as ARM IRQ numbers, M68000
   user-device `irq_number` values (value `n` names slot `64 + n`, through slot
-  255), or RISC-V `mcause` codes 16 and up. A declaration without a name or with a value that
-  is not a non-negative integer is reported in `anomalies` rather than dropped.
+  255), AVR vector numbers (value `n` names slot `n`, as in avr-libc
+  `__vector_n`; slot 0 is always `RESET`), or RISC-V `mcause` codes 16 and up. A
+  declaration without a name or with a value that is not a non-negative integer
+  is reported in `anomalies` rather than dropped.
 - Slots that would lie past the end of the 32-bit address space are not
   decoded, and coverage is `partial`.
 
@@ -169,6 +171,8 @@ Reference Manuals and CMSIS-Core `IRQn_Type` (`core_cm0plus.h`, `core_cm3.h`,
 field; CMSIS places it at bit 7 on Cortex-M3/M4/M7/M23/M33 and at bit 8 on
 Cortex-M0+, so ARMv6-M alignment is reported as unknown. RISC-V causes, `mtvec`
 modes and alignment follow the RISC-V Privileged Architecture; CLIC follows the
-RISC-V CLIC specification. The `<interrupt><value>` type is `xs:integer` in
+RISC-V CLIC specification. AVR vector numbers follow the avr-libc device headers
+and the Microchip ATDF `interrupt` indexes that AVR SVD files are generated from.
+The `<interrupt><value>` type is `xs:integer` in
 `CMSIS-SVD.xsd`; hexadecimal values are also accepted because vendor files use
 them.

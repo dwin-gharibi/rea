@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Name each AVR interrupt slot in `inspect_firmware_vector_table` with the SVD interrupt that has its vector number. Names were shifted by one slot, so `INT0` labelled the `INT1` handler, and `irq_number` was one lower than the vector number.
+
 - Let a cancelled JVM member page read return while a previous file close is retried. [#26916](https://github.com/morluto/rea/pull/26916) Thanks @XiaoBinGan.
 
 - Let cancelled ELF note, dependency, unwind, build-config and kernel-module inspections return while a previous file close finishes. [#26897](https://github.com/morluto/rea/pull/26897) Thanks @XiaoBinGan.

@@ -226,7 +226,7 @@ export const decodeAvrVectorSlots = (options: {
     const rawWords =
       hw1 === undefined ? [hex16(hw0)] : [hex16(hw0), hex16(hw1)];
 
-    const irqNumber = i === 0 ? null : i - 1;
+    const irqNumber = i === 0 ? null : i;
     const nameFacts =
       irqNumber === null
         ? avrResetNameFacts()
