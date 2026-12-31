@@ -349,6 +349,44 @@ export const staticFileExpressionPath = (
     : { path: fact.path, base: fact.base };
 };
 
+export const staticFileUrlExpressionPath = (
+  raw: t.Node,
+  pathIntrinsics?: JavaScriptStaticPathIntrinsicQuery,
+): string | undefined => {
+  const intrinsics = substitutingConstantsOnce(pathIntrinsics);
+  let node: t.Node | undefined = unwrapJavaScriptExpression(raw).node;
+  while (t.isIdentifier(node)) {
+    const initializer: t.Node | undefined =
+      intrinsics?.constantInitializer?.(node);
+    node = initializer && unwrapJavaScriptExpression(initializer).node;
+  }
+  if (node === undefined) return undefined;
+  const [scheme, ...operands] = (concatenationOperands(node) ?? []).map(
+    (operand) =>
+      typeof operand === "string" ? operand : (stringValue(operand) ?? operand),
+  );
+  if (typeof scheme !== "string" || !/^file:\/\/$/iu.test(scheme))
+    return undefined;
+  const parts: (string | t.Node)[] = [];
+  for (const operand of operands) {
+    const end = typeof operand === "string" ? operand.search(/[?#]/u) : -1;
+    if (typeof operand !== "string" || end === -1) {
+      parts.push(operand);
+      continue;
+    }
+    if (end > 0) parts.push(operand.slice(0, end));
+    break;
+  }
+  const [only] = parts;
+  const fact =
+    parts.length === 1 && typeof only !== "string" && only !== undefined
+      ? staticPathFact(only, intrinsics)
+      : staticConcatenation(parts, intrinsics);
+  return fact?.base === "source-directory" && !/[%?#\\]/u.test(fact.path)
+    ? fact.path
+    : undefined;
+};
+
 const concatenationOperands = (
   root: t.Node,
 ): readonly (string | t.Node)[] | undefined => {

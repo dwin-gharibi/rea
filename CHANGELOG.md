@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Resolve the renderer page that Electron opens with a `file://` URL built from `__dirname`, such as ``loadURL(`file://${__dirname}/index.html`)``. Only the equivalent `loadFile` call was linked to its HTML file.
+
 - Let a cancelled JVM member page read return while a previous file close is retried. [#26916](https://github.com/morluto/rea/pull/26916) Thanks @XiaoBinGan.
 
 - Let cancelled ELF note, dependency, unwind, build-config and kernel-module inspections return while a previous file close finishes. [#26897](https://github.com/morluto/rea/pull/26897) Thanks @XiaoBinGan.

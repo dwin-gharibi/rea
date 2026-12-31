@@ -41,6 +41,7 @@ import {
   rangeForOffsets,
   sourceSlice,
   staticFileExpressionPath,
+  staticFileUrlExpressionPath,
 } from "./javascriptStaticAnalysisHelpers.js";
 import {
   stringValue,
@@ -276,8 +277,29 @@ export const inspectCall = (
     (name === "loadURL" || name.endsWith(".loadURL")) &&
     renderer !== undefined
   ) {
+    const argument = argumentNode(node.arguments[0]);
+    const filePath =
+      first === undefined && argument !== undefined
+        ? staticFileUrlExpressionPath(argument, context.pathIntrinsics)
+        : undefined;
     const url = first === undefined ? null : sanitizeEndpointCandidate(first);
-    if (url === null) accumulator.unknownFindings += 1;
+    if (filePath !== undefined)
+      addLocatedFinding(context, {
+        collection: accumulator.roles,
+        key: `role\0renderer\0${filePath}\0source-directory`,
+        node,
+        value: {
+          role: "renderer",
+          path: filePath,
+          path_base: "source-directory",
+          resolution_context: "filesystem-expression",
+          mechanism: `call:${name}`,
+          ...renderer,
+          module_key: null,
+          location: range(node),
+        },
+      });
+    else if (url === null) accumulator.unknownFindings += 1;
     else
       addLocatedFinding(context, {
         collection: accumulator.roles,
