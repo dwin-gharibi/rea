@@ -39,7 +39,12 @@ export const modulesCachedBeforeInstallers = (
 ): ReadonlySet<string> => {
   if (
     loader.cacheId === undefined ||
-    !returnsCachedExports(loader.declaration, loader.cacheId, state)
+    !returnsCachedExports(
+      loader.declaration,
+      loader.cacheId,
+      bootstrap.tableBindingId,
+      state,
+    )
   )
     return new Set();
   const startup = javascriptBootstrapStartup(bootstrap, state);
@@ -52,6 +57,7 @@ export const modulesCachedBeforeInstallers = (
 const returnsCachedExports = (
   loader: t.FunctionDeclaration,
   cacheId: string,
+  tableId: string,
   state: JavaScriptSemanticAnalysisState,
 ): boolean => {
   const [declaration, guard] = loader.body.body;
@@ -72,7 +78,7 @@ const returnsCachedExports = (
     bindingOf(slot.property) === bindingOf(loader.params[0]) &&
     testsDefined(guard.test, cached, state) &&
     returnsExportsOf(guard.consequent, cached, state) &&
-    !evictsEntries(loader, state)
+    !evictsEntries(loader, tableId, state)
   );
 };
 
@@ -114,16 +120,45 @@ const returnsExportsOf = (
 
 const evictsEntries = (
   loader: t.FunctionDeclaration,
+  tableId: string,
   state: JavaScriptSemanticAnalysisState,
 ): boolean => {
   let evicts = false;
   traverseJavaScriptValueAst(loader.body, state.erasedSyntaxNodes, {
-    skip: () => evicts,
+    skip: (node) => {
+      const parent = state.parentsByNode.get(node);
+      return (
+        evicts ||
+        (t.isIfStatement(parent) &&
+          parent.consequent === node &&
+          testsMissingModule(parent.test, loader, tableId, state))
+      );
+    },
     enter: (node) => {
       evicts = t.isUnaryExpression(node, { operator: "delete" });
     },
   });
   return evicts;
+};
+
+const testsMissingModule = (
+  test: t.Expression,
+  loader: t.FunctionDeclaration,
+  tableId: string,
+  state: JavaScriptSemanticAnalysisState,
+): boolean => {
+  if (!t.isUnaryExpression(test, { operator: "!" })) return false;
+  const membership = test.argument;
+  const [parameter] = loader.params;
+  return (
+    t.isBinaryExpression(membership, { operator: "in" }) &&
+    t.isIdentifier(membership.left) &&
+    t.isIdentifier(membership.right) &&
+    t.isIdentifier(parameter) &&
+    identifierBindingId(state, membership.left) ===
+      identifierBindingId(state, parameter) &&
+    identifierBindingId(state, membership.right) === tableId
+  );
 };
 
 class StartupLoads {

@@ -676,6 +676,37 @@ describe("Webpack externals through the loader's completion paths", () => {
   });
 });
 
+describe("Webpack externals behind the missing-module guard", () => {
+  const guarded = (guard: string, entry?: string) =>
+    bootstrap(EXTERNAL, CONSUMER, entry).replace(
+      "return m[t](o,o.exports,n)",
+      `${guard}return m[t](o,o.exports,n)`,
+    );
+  const GUARD =
+    'if(!(t in m)){delete c[t];var e=new Error("Cannot find module \'"+t+"\'");e.code="MODULE_NOT_FOUND";throw e}';
+
+  it("resolves Electron through a loader that checks for a missing module", () => {
+    const electron = electronOf(guarded(GUARD));
+    expect(electron.browser_windows).toMatchObject([
+      { preload_path: "./preload.js" },
+    ]);
+    expect(electron.browser_windows[0]).not.toHaveProperty("loader_authority");
+    expect(electron.ipc).toMatchObject([{ channel: "get-connections" }]);
+  });
+
+  it.each([
+    ["publishes the module table", "if(!(t in m))hook(m);"],
+    ["writes the module table", "if(!(t in m))m[t]=local;"],
+    ["tests membership in another way", "if(!hook(t,m))throw t;"],
+  ])("keeps Electron unproven when the guard %s", (_name, guard) => {
+    expectUnproven(guarded(guard));
+  });
+
+  it("keeps Electron unresolved when a table slot is replaced", () => {
+    expectUnresolved(guarded(GUARD, "m[45840]=local;n(100);"));
+  });
+});
+
 describe("Webpack identity through erased TypeScript syntax", () => {
   it.each([
     [

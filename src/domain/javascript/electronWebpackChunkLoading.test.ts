@@ -20,15 +20,17 @@ const bundle = ({
   before = "",
   entry = "n(n.s=100)",
   cached = "if(void 0!==r)return r.exports;",
+  guard = "",
 }: {
   readonly modules: readonly string[];
   readonly runtime?: string;
   readonly before?: string;
   readonly entry?: string;
   readonly cached?: string;
+  readonly guard?: string;
 }): string =>
   `(()=>{var l,m={${[ELECTRON, ...modules].join(",")}},c={};` +
-  `function n(e){var r=c[e];${cached}var t=c[e]={id:e,exports:{}};` +
+  `function n(e){var r=c[e];${cached}var t=c[e]={id:e,exports:{}};${guard}` +
   `return m[e].call(t.exports,t,t.exports,n),t.exports}${runtime};${before}${entry}})();`;
 
 const entry = (body: string): string => `100:(e,t,n)=>{"use strict";${body}}`;
@@ -110,6 +112,15 @@ describe("Electron cached before a Webpack chunk can load", () => {
     ],
   ])("keeps the window when %s", (_name, modules) => {
     const source = bundle({ modules });
+    expect(windows(source)).toBe(1);
+    expect(windowsAfterChunk(source)).toEqual(["electron"]);
+  });
+
+  it("keeps the window behind a guard that evicts only missing modules", () => {
+    const source = bundle({
+      modules: [entry(`const s=n(45840);${WINDOW}${LAZY}`)],
+      guard: "if(!(e in m)){delete c[e];throw new Error(e)}",
+    });
     expect(windows(source)).toBe(1);
     expect(windowsAfterChunk(source)).toEqual(["electron"]);
   });
@@ -235,6 +246,17 @@ describe("Electron that a Webpack chunk can replace", () => {
           ),
         ],
         cached: "",
+      }),
+    ],
+    [
+      "the loader evicts a module that is present",
+      bundle({
+        modules: [
+          entry(
+            `n(45840);globalThis.open=()=>{const s=n(45840);${WINDOW}};${LAZY}`,
+          ),
+        ],
+        guard: "if(e in m)delete c[e];",
       }),
     ],
   ])("does not claim the window when %s", (_name, source) => {

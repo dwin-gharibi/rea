@@ -553,9 +553,13 @@ interface Use {
 
 const containedUse = (role: "table" | "cache", use: Use): boolean => {
   if (role === "table" && use.shape.dispatches.has(use.node)) return true;
+  if (role === "table" && testsMembership(use)) return true;
   if (role === "cache" && use.shape.cacheSites.has(use.parent)) return true;
   return isRuntimeExposure(use, role === "table" ? "m" : "c");
 };
+
+const testsMembership = ({ parent, node }: Use): boolean =>
+  t.isBinaryExpression(parent, { operator: "in" }) && parent.right === node;
 
 const isRuntimeExposure = (use: Use, key: "m" | "c"): boolean => {
   const { parent, node, loaderIds, state } = use;
