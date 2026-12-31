@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep reporting PowerPC memory-mapped I/O accesses in `inspect_firmware_mmio` after `isync`, condition register instructions and traps that can never fire, such as the `twi 0,rX,0; isync` that Linux and U-Boot `in_be32` emit after every device read.
+
 - Let a cancelled JVM member page read return while a previous file close is retried. [#26916](https://github.com/morluto/rea/pull/26916) Thanks @XiaoBinGan.
 
 - Let cancelled ELF note, dependency, unwind, build-config and kernel-module inspections return while a previous file close finishes. [#26897](https://github.com/morluto/rea/pull/26897) Thanks @XiaoBinGan.

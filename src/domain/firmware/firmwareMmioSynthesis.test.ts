@@ -361,6 +361,23 @@ describe("tracked register state", () => {
       expected: ["0xc3f90000"],
     },
     {
+      name: "the PowerPC in_be32 sequence before a store to the same register",
+      architecture: "ppc32be",
+      bytes: bigEndian(
+        ...Object.values({
+          "lis r9, 0xffe0": 0x3d20_ffe0,
+          "hwsync 1": 0x7c00_04ac,
+          "lwz r10, 0x3008(r9)": 0x8149_3008,
+          "twi 0, r10, 0": 0x0c0a_0000,
+          isync: 0x4c00_012c,
+          "ori r10, r10, 0x80": 0x614a_0080,
+          "hwsync 2": 0x7c00_04ac,
+          "stw r10, 0x3008(r9)": 0x9149_3008,
+        }),
+      ),
+      expected: ["0xffe03008", "0xffe03008"],
+    },
+    {
       name: "ARM64 ADD #0, an LDP that overwrites the base, and a TBZ branch",
       architecture: "arm64",
       bytes: littleEndian(
@@ -410,6 +427,41 @@ describe("tracked register state", () => {
       expect(addresses(architecture, bytes, options)).toEqual(expected);
     },
   );
+
+  const storeAfter = (word: number) =>
+    addresses("ppc32be", bigEndian(0x3c60_c3f9, word, 0x90c3_0004));
+
+  it.each(
+    Object.entries({
+      "mcrf cr1, cr0": 0x4c80_0000,
+      "crnor eq, gt, eq": 0x4c41_1042,
+      "crandc eq, gt, eq": 0x4c41_1102,
+      isync: 0x4c00_012c,
+      "crclr eq": 0x4c42_1182,
+      "crnand eq, gt, eq": 0x4c41_11c2,
+      "crand eq, gt, eq": 0x4c41_1202,
+      "crset eq": 0x4c42_1242,
+      "crorc eq, gt, eq": 0x4c41_1342,
+      "cror eq, gt, eq": 0x4c41_1382,
+      "twi 0, r4, 0": 0x0c04_0000,
+      "tw 0, r4, r4": 0x7c04_2008,
+    }),
+  )("keeps a PowerPC base across %s", (_name, word) => {
+    expect(storeAfter(word)).toEqual(["0xc3f90004"]);
+  });
+
+  it.each(
+    Object.entries({
+      blr: 0x4e80_0020,
+      bctr: 0x4e80_0420,
+      rfi: 0x4c00_0064,
+      rfci: 0x4c00_0066,
+      trap: 0x7fe0_0008,
+      "twnei r4, 0": 0x0f04_0000,
+    }),
+  )("forgets a PowerPC base after %s", (_name, word) => {
+    expect(storeAfter(word)).toEqual([]);
+  });
 });
 
 describe("CMSIS-SVD peripherals", () => {

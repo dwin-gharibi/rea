@@ -730,6 +730,10 @@ const decodeMips32Stream = (
 
 const ppcReg = (r: number): string => `r${String(r)}`;
 
+const PPC_SEQUENTIAL_OP19_XO: ReadonlySet<number> = new Set([
+  0, 33, 129, 150, 193, 225, 257, 289, 417, 449,
+]);
+
 const decodePpc32Stream = (
   options: StreamDecoderOptions,
 ): Omit<DisassembledStreamResult, "candidates"> => {
@@ -915,15 +919,19 @@ const decodePpc32Stream = (
     } else if (op === 7 || op === 8 || op === 12 || op === 13) {
       // MULLI / SUBFIC / ADDIC / ADDIC. write rD
       states.delete(rD);
-    } else if (op === 16 || op === 17 || op === 18 || op === 19 || op === 3) {
-      // BC / SC / B / BCLR/BCCTR/RFI / TWI
+    } else if (op === 16 || op === 17 || op === 18) {
+      // BC / SC / B
       states.clear();
+    } else if (op === 19) {
+      if (!PPC_SEQUENTIAL_OP19_XO.has((word >>> 1) & 0x3ff)) states.clear();
+    } else if (op === 3) {
+      if (rD !== 0) states.clear();
     } else if (op === 31) {
       const xo10 = (word >>> 1) & 0x3ff;
       const rB = (word >>> 11) & 0x1f;
       if (xo10 === 4 || xo10 === 68) {
         // TW / TD trap
-        states.clear();
+        if (rD !== 0) states.clear();
       } else if (xo10 === 444 && rD === rB && (word & 1) === 0) {
         // OR rA, rS, rS (mr rA, rS)
         const src = states.get(rD);
