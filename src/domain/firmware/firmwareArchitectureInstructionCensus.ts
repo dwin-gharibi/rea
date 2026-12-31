@@ -95,15 +95,15 @@ const PROFILE_SPECS: readonly ProfileSpec[] = [
     wordSize: "unknown",
     byteOrder: "little",
     alignment: 4,
-    randomProbPerSite: 16384 / WORD32_SPACE,
+    randomProbPerSite: 24575 / WORD32_SPACE,
     signatures: [
       { id: "mips_le_jr_ra", mnemonic: "jr $ra", alignment: 4 },
       {
         id: "mips_le_addiu_sp",
-        mnemonic: "addiu $sp, $sp, -imm",
+        mnemonic: "addiu/daddiu $sp, $sp, -imm",
         alignment: 4,
       },
-      { id: "mips_le_sw_ra", mnemonic: "sw $ra, off($sp)", alignment: 4 },
+      { id: "mips_le_sw_ra", mnemonic: "sw/sd $ra, off($sp)", alignment: 4 },
     ],
   },
   {
@@ -114,15 +114,15 @@ const PROFILE_SPECS: readonly ProfileSpec[] = [
     wordSize: "unknown",
     byteOrder: "big",
     alignment: 4,
-    randomProbPerSite: 16384 / WORD32_SPACE,
+    randomProbPerSite: 24575 / WORD32_SPACE,
     signatures: [
       { id: "mips_be_jr_ra", mnemonic: "jr $ra", alignment: 4 },
       {
         id: "mips_be_addiu_sp",
-        mnemonic: "addiu $sp, $sp, -imm",
+        mnemonic: "addiu/daddiu $sp, $sp, -imm",
         alignment: 4,
       },
-      { id: "mips_be_sw_ra", mnemonic: "sw $ra, off($sp)", alignment: 4 },
+      { id: "mips_be_sw_ra", mnemonic: "sw/sd $ra, off($sp)", alignment: 4 },
     ],
   },
   {
@@ -224,6 +224,20 @@ const createProfiles = (): Record<string, ProfileAccumulator> => {
   return out;
 };
 
+const scoreMips = (word: number, profile: ProfileAccumulator): void => {
+  if (word === 0x03e00008) profile.signatures[0]!.hits += 1;
+  else if (
+    ((word & 0xffff8003) >>> 0 === 0x27bd8000 && (word & 0x7ffc) !== 0) ||
+    ((word & 0xffff8007) >>> 0 === 0x67bd8000 && (word & 0x7ff8) !== 0)
+  )
+    profile.signatures[1]!.hits += 1;
+  else if (
+    (word & 0xffff8003) >>> 0 === 0xafbf0000 ||
+    (word & 0xffff8007) >>> 0 === 0xffbf0000
+  )
+    profile.signatures[2]!.hits += 1;
+};
+
 const scoreWord32Le = (
   le: number,
   p: Record<string, ProfileAccumulator>,
@@ -240,22 +254,14 @@ const scoreWord32Le = (
   else if ((le & 0xffff8000) >>> 0 === 0xe8bd8000 && (le & 0x7fff) !== 0)
     p.armA32!.signatures[2]!.hits += 1;
 
-  if (le === 0x03e00008) p.mipsLe!.signatures[0]!.hits += 1;
-  else if ((le & 0xffff8003) >>> 0 === 0x27bd8000 && (le & 0x7ffc) !== 0)
-    p.mipsLe!.signatures[1]!.hits += 1;
-  else if ((le & 0xffff8003) >>> 0 === 0xafbf0000)
-    p.mipsLe!.signatures[2]!.hits += 1;
+  scoreMips(le, p.mipsLe!);
 };
 
 const scoreWord32Be = (
   be: number,
   p: Record<string, ProfileAccumulator>,
 ): void => {
-  if (be === 0x03e00008) p.mipsBe!.signatures[0]!.hits += 1;
-  else if ((be & 0xffff8003) >>> 0 === 0x27bd8000 && (be & 0x7ffc) !== 0)
-    p.mipsBe!.signatures[1]!.hits += 1;
-  else if ((be & 0xffff8003) >>> 0 === 0xafbf0000)
-    p.mipsBe!.signatures[2]!.hits += 1;
+  scoreMips(be, p.mipsBe!);
 
   if (be === 0x4e800020) p.ppcBe!.signatures[0]!.hits += 1;
   else if (be === 0x7c0802a6) p.ppcBe!.signatures[1]!.hits += 1;

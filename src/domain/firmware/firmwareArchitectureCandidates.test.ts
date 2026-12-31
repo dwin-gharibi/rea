@@ -1493,6 +1493,71 @@ describe("scanFirmwareArchitectureCandidates bounded window and sampling invaria
       );
   });
 
+  describe.each([
+    { order: "BE", id: "be", byteOrder: "big" },
+    { order: "LE", id: "le", byteOrder: "little" },
+  ] as const)("$order MIPS census", ({ order, id, byteOrder }) => {
+    const leader = `mips-${id}`;
+    const censusOf = async (...values: readonly number[]) => {
+      const report = await scanFixture(
+        "/tmp/mips.bin",
+        "c",
+        repeated(16, 8, words(order, ...values)),
+      );
+      const profile = report.instruction_census.profiles.find(
+        ({ profile_id }) => profile_id === leader,
+      );
+      return {
+        report,
+        hits: profile?.signatures.map((signature) => [
+          signature.id,
+          signature.hits,
+        ]),
+      };
+    };
+
+    it.each([
+      { abi: "o32", adjust: 0x27bdffe0, save: 0xafbf001c },
+      { abi: "n32", adjust: 0x27bdffe0, save: 0xffbf0018 },
+      { abi: "n64", adjust: 0x67bdffe0, save: 0xffbf0018 },
+      { abi: "n64 large frame", adjust: 0x67bd8010, save: 0xffbf7ff8 },
+    ])("counts $abi prologues and returns", async ({ adjust, save }) => {
+      const { report, hits } = await censusOf(adjust, save, 0x03e00008);
+      expect(hits).toEqual([
+        [`mips_${id}_jr_ra`, 8],
+        [`mips_${id}_addiu_sp`, 8],
+        [`mips_${id}_sw_ra`, 8],
+      ]);
+      expect(report.status).toBe("candidates_found");
+      expect(report.instruction_census.leader_profile_id).toBe(leader);
+      expect(report.candidates[0]).toMatchObject({
+        cpu_family: "mips",
+        word_size: "unknown",
+        byte_order: byteOrder,
+        detector: "instruction-signature-census",
+        raw_binary_support: unsupported,
+      });
+    });
+
+    it.each([
+      { name: "a 64-bit stack release", word: 0x67bd0020 },
+      { name: "a 64-bit adjustment by an odd word", word: 0x67bdfffc },
+      { name: "a 64-bit adjustment of another register", word: 0x67deffe0 },
+      { name: "a 64-bit store at an odd word", word: 0xffbf0004 },
+      { name: "a 64-bit store above the frame limit", word: 0xffbf8000 },
+      { name: "a 64-bit store through another base", word: 0xffdf0018 },
+      { name: "a 64-bit load of the return address", word: 0xdfbf0018 },
+    ])("does not count $name", async ({ word }) => {
+      const { report, hits } = await censusOf(word, 0x03e00008);
+      expect(hits).toEqual([
+        [`mips_${id}_jr_ra`, 8],
+        [`mips_${id}_addiu_sp`, 0],
+        [`mips_${id}_sw_ra`, 0],
+      ]);
+      expect(report.instruction_census.leader_profile_id).toBeNull();
+    });
+  });
+
   it("does not name an architecture from function endings alone", async () => {
     const report = await scanFixture(
       "/tmp/endings-only.bin",
