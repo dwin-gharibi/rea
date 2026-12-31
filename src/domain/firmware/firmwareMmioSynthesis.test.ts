@@ -410,6 +410,58 @@ describe("tracked register state", () => {
       expect(addresses(architecture, bytes, options)).toEqual(expected);
     },
   );
+
+  it("does not report a doorbell store at the mailbox base after Clang copies the message with a post-indexed ST1", () => {
+    expect(
+      addresses(
+        "arm64",
+        littleEndian(
+          ...Object.values({
+            "adrp x8, 0x3f00b000": 0xf01f_7c48,
+            "add x8, x8, #0": 0x9100_0108,
+            "st1 {v0.16b-v3.16b}, [x8], #64": 0x4c9f_2100,
+            "str w0, [x8]": 0xb900_0100,
+          }),
+        ),
+        { baseAddressHex: "0x80000" },
+      ),
+    ).toEqual([]);
+  });
+
+  it.each(
+    Object.entries({
+      "ld1 {v0.16b}, [x8], #16": 0x4cdf_7100,
+      "ld1 {v0.16b}, [x8], x9": 0x4cc9_7100,
+      "ld4 {v0.4s-v3.4s}, [x8], #64": 0x4cdf_0900,
+      "st1 {v0.s}[1], [x8], #4": 0x0d9f_9100,
+      "ld1r {v0.4s}, [x8], #4": 0x4ddf_c900,
+      "ldapur x8, [x8, #8]": 0xd940_8108,
+      "ldapurb w8, [x9]": 0x1940_0128,
+      "ldapursw x8, [x9, #4]": 0x9980_4128,
+      "ldraa x8, [x9, #8]": 0xf820_1528,
+      "ldrab x8, [x9]": 0xf8a0_0528,
+      "ldrab x9, [x8, #8]!": 0xf8a0_1d09,
+    }),
+  )("forgets an ARM64 base changed by %s", (_name, word) => {
+    expect(
+      addresses("arm64", littleEndian(0x9004_8008, word, 0xb900_0500)),
+    ).toEqual([]);
+  });
+
+  it.each(
+    Object.entries({
+      "st1 {v0.16b-v3.16b}, [x8]": 0x4c00_2100,
+      "ld1 {v0.s}[1], [x8]": 0x0d40_9100,
+      "ld1r {v0.4s}, [x8]": 0x4d40_c900,
+      "stlur w8, [x9, #4]": 0x9900_4128,
+      "ldapur x9, [x8, #8]": 0xd940_8109,
+      "ldraa x9, [x8, #8]": 0xf820_1509,
+    }),
+  )("keeps an ARM64 base across %s", (_name, word) => {
+    expect(
+      addresses("arm64", littleEndian(0x9004_8008, word, 0xb900_0500)),
+    ).toEqual(["0x9000004"]);
+  });
 });
 
 describe("CMSIS-SVD peripherals", () => {

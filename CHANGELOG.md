@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop `inspect_firmware_mmio` from reporting ARM64 accesses at the wrong address after a post-indexed vector structure load or store such as `st1 {v0.16b}, [x8], #16`, an `ldapur` or an authenticated `ldraa`/`ldrab` load has changed the base register.
+
 - Let a cancelled JVM member page read return while a previous file close is retried. [#26916](https://github.com/morluto/rea/pull/26916) Thanks @XiaoBinGan.
 
 - Let cancelled ELF note, dependency, unwind, build-config and kernel-module inspections return while a previous file close finishes. [#26897](https://github.com/morluto/rea/pull/26897) Thanks @XiaoBinGan.

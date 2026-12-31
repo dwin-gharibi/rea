@@ -1219,11 +1219,20 @@ const decodeArm64Stream = (
           if (writeback && rn !== 31) {
             states.delete(rn);
           }
+          const isAuthenticatedLoad = bit21 === 1 && (idxMode & 0x1) === 1;
           const isPrfm = sizeBits === 3 && opc === 2;
-          if (opc !== 0 && !isFpSimd && !isPrfm && rt !== 31) {
+          if (
+            (isAuthenticatedLoad || (opc !== 0 && !isPrfm)) &&
+            !isFpSimd &&
+            rt !== 31
+          ) {
             states.delete(rt);
           }
         }
+      } else if ((word & 0xbe80_0000) >>> 0 === 0x0c80_0000) {
+        states.delete(rn);
+      } else if ((word & 0x3f20_0c00) >>> 0 === 0x1900_0000) {
+        if (((word >>> 22) & 0x3) !== 0) states.delete(rt);
       } else if ((word & 0x3f00_0000) >>> 0 === 0x0800_0000) {
         // Load/Store Exclusive, Load-Acquire/Store-Release, and CAS/CASP (including CASA/CASAL/CASPA/CASPAL where bit 22 is Acquire)
         const bit31 = (word >>> 31) & 0x1;
