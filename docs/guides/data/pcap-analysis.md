@@ -164,7 +164,9 @@ facts have a separate fixed 16 MiB estimate. A refusal at the configurable
 input or output limit reports `details.limit` with the `producer_limits` field,
 effective value, default, and range. Raise that field on the next call if
 needed. For a fixed graph or retained-facts limit, select a smaller capture.
-Capinfos output and version probes are limited to 64 KiB. Command
+Capinfos output and version probes are limited to 64 KiB. REA asks capinfos only
+for the capture facts it reports, so the interface descriptions and comments
+stored in a capture do not count toward that limit. Command
 wall deadlines are 300 s for dissection, 60 s for metadata and 20 s for probes.
 Native ownership preparation has its own bounded lifecycle.
 

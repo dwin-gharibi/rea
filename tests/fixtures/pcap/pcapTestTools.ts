@@ -96,6 +96,7 @@ export interface PcapStubToolsOptions {
   readonly dnsJson?: string;
   readonly tsharkJson?: string;
   readonly capinfosText?: string;
+  readonly capinfosInterfaces?: number;
   readonly httpAbsoluteUriOnly?: boolean;
   readonly http2Uri?: boolean;
   readonly invalidTsharkStream?: "stdout" | "stderr";
@@ -179,11 +180,18 @@ if [ "$1" = "--version" ]; then
   ${options.invalidCapinfosVersionStream === "stdout" ? `printf '\\377'` : options.invalidCapinfosVersionStream === "stderr" ? `printf '\\377' >&2` : ""}
   exit 0
 fi
-[ "$1" = "-M" ] && [ "$2" = "-S" ] && [ "$3" = "--" ] && [ "$#" = "4" ] || exit 2
+[ "$1" = "-M" ] && [ "$2" = "-S" ] || exit 2
+interfaces=${String(options.capinfosInterfaces ?? 0)}
+case " $* " in *" -t "*) interfaces=0 ;; esac
 if [ "${String(options.failCapinfos === true)}" = "true" ]; then
   printf 'capinfos: The file is not a capture file' >&2; exit 1
 fi
 ${options.invalidCapinfosStream === "stdout" ? `printf '\\377'` : options.invalidCapinfosStream === "stderr" ? `printf '\\377' >&2` : `printf '%s\\n' '${(options.capinfosText ?? CAPINFOS_OUTPUT).replace(/'/gu, "'\\''")}'`}
+index=0
+while [ "$index" -lt "$interfaces" ]; do
+  printf 'Interface #%s info:\\n                     Name = veth%s\\n                     Encapsulation = Ethernet (1 - ether)\\n                     Capture length = 262144\\n                     Time precision = microseconds (6)\\n                     Time ticks per second = 1000000\\n                     Time resolution = 0x06\\n                     Number of stat entries = 0\\n                     Number of packets = 1\\n' "$index" "$index"
+  index=$((index + 1))
+done
 exit 0
 `,
     { mode: 0o755 },

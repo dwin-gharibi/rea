@@ -120,6 +120,18 @@ const FIELDS = [
   "http2.headers.path",
 ];
 const FIELD_ARGS = FIELDS.flatMap((field) => ["-e", field]);
+const CAPINFOS_ARGS = [
+  "-M",
+  "-S",
+  "-t",
+  "-E",
+  "-l",
+  "-c",
+  "-u",
+  "-a",
+  "-e",
+  "-H",
+];
 
 const pcapPartialEvidence = (
   request: PcapRequest,
@@ -1133,7 +1145,7 @@ export class PcapProvider {
       "inspect_pcap_capture",
       "capinfos",
       selection.capinfos.command,
-      ["-M", "-S", "--", snapshot.path],
+      [...CAPINFOS_ARGS, "--", snapshot.path],
       { timeoutMs: 60_000, maxOutputBytes: 64 * 1024 },
       signal,
       snapshot,

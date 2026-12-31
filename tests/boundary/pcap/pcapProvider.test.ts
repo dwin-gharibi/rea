@@ -189,6 +189,45 @@ it.each([0, 1])(
   },
 );
 
+it.each([0, 1, 200, 5_000])(
+  "summarizes a capture that declares %s interfaces",
+  async (capinfosInterfaces) => {
+    const argumentLists: (readonly string[])[] = [];
+    const { provider, root } = await providerWith({
+      capinfosInterfaces,
+      launcher: (spawn) => {
+        if (spawn.arguments.includes("-M")) argumentLists.push(spawn.arguments);
+        return spawnOwnedProviderProcess(spawn);
+      },
+    });
+    const result = await captureResult(provider, root);
+    expect(result).toMatchObject({
+      file_type: "Wireshark/tcpdump/... - pcap",
+      encapsulation: "Ethernet",
+      packet_count: 3,
+      capture_duration_seconds: 0.123,
+      snapshot_length: 262_144,
+      endpoint_count: 3,
+      coverage: "complete",
+    });
+    expect(result.capture_start).toBe("2026-10-11T14:13:40.608505Z");
+    expect(result.capture_end).toBe("2026-10-11T14:13:40.981978Z");
+    expect(argumentLists).toHaveLength(1);
+  },
+);
+
+it("still refuses capinfos output beyond its fixed allowance", async () => {
+  const { provider, root } = await providerWith({
+    capinfosText: `${CAPINFOS_OUTPUT}\n${"x".repeat(70_000)}`,
+  });
+  const result = await inspectCapture(provider, root);
+  if (result.ok) throw new Error("Expected an output allowance refusal");
+  expect(projectAnalysisError(result.error)).toMatchObject({
+    code: "resource_constraint",
+    details: { reported_limits: { max_output_bytes: 65_536 } },
+  });
+});
+
 it("retains both observed digests when capinfos disagrees with the snapshot", async () => {
   const reported = "0".repeat(64);
   const { provider, root } = await providerWith({
