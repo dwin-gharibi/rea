@@ -325,9 +325,9 @@ const buildLinkedImage = (options: {
     image.writeUInt16LE(index % 3 === 0 ? 0xe92d : 0xb510, offset);
     if (index % 3 === 0) image.writeUInt16LE(0x41f0, offset + 2);
     image.writeUInt16LE(0x4770, offset + 6);
-    image.writeUInt32LE((options.base + offset) | 1, end + index * 4);
+    image.writeUInt32LE(options.base + offset + 1, end + index * 4);
   }
-  const handler = (index: number) => (options.base + offsets[index]!) | 1;
+  const handler = (index: number) => options.base + offsets[index]! + 1;
   image.writeUInt32LE(0x2000bbe0, 0);
   for (const [slot, index] of [
     [1, 20],
@@ -357,6 +357,10 @@ describe("scanFirmwareArchitectureCandidates load address after a bootloader", (
     ["STM32 application at a 1 KiB page", 0x08004400],
     ["image that fits no common window", 0x0802f000],
     ["image linked at the flash start", 0x08000000],
+    ["i.MX RT application in FlexSPI flash", 0x6000c000],
+    ["i.MX RT application in the second FlexSPI flash", 0x70010000],
+    ["STM32H7 application in memory-mapped OCTOSPI flash", 0x90000000],
+    ["external RAM program just below device space", 0x9ffff000],
   ])("places an %s by its function pointers", async (_name, base) => {
     const candidate = await vectorTableCandidate(buildLinkedImage({ base }));
     expect(candidate?.load_base_candidates).toEqual([
@@ -378,6 +382,46 @@ describe("scanFirmwareArchitectureCandidates load address after a bootloader", (
       note: expect.not.stringContaining("guess"),
     });
     expect(candidate?.rationale).toContain("48 of 48 possible code pointers");
+  });
+
+  it.each([
+    ["peripheral space", 0x40000000],
+    ["the last peripheral page", 0x5ffff000],
+    ["external device space", 0xa0000000],
+    ["system space", 0xe0000000],
+  ])("reports no vector table whose Reset is in %s", async (_name, base) => {
+    expect(
+      await vectorTableCandidate(buildLinkedImage({ base })),
+    ).toBeUndefined();
+  });
+
+  it.each([
+    ["FlexSPI flash", 0x60000000],
+    ["OCTOSPI flash", 0x90000000],
+    ["the last external RAM page", 0x9fff0000],
+  ])("guesses a page-aligned base in %s", async (_name, base) => {
+    const image = buildLinkedImage({ base, functionBytes: () => 32 });
+    const candidate = await vectorTableCandidate(image);
+    const address = `0x${base.toString(16)}`;
+    expect(candidate?.load_base_candidates).toEqual([
+      expect.objectContaining({
+        base_address: address,
+        vector_table_address: address,
+        basis: "page-aligned-minimum-handler",
+        function_pointers: null,
+      }),
+    ]);
+    expect(candidate?.raw_binary_support.note).toContain(
+      "base_address is a guess",
+    );
+    const admitted = admitRawBinary({
+      architecture: "arm",
+      architectureVariant: "armv7e-m",
+      baseAddress: address,
+      entryPoint: candidate?.load_base_candidates?.[0]?.reset_code_address,
+      fileBytes: image.length,
+    });
+    expect(admitted.ok).toBe(true);
   });
 
   it("keeps a vector table whose HardFault handler runs from RAM", async () => {

@@ -69,6 +69,8 @@ Every call runs six static byte detectors over the examined prefix
     bases.
     `function_pointers` gives the matches, and the most that any other base has. This finds firmware that starts after a bootloader or
     a SoftDevice, such as `0x8004000` or `0x26000`, or behind an update header.
+    Reset can be in on-chip code or SRAM below `0x40000000`, or in external memory
+    from `0x60000000` to `0x9fffffff`.
   - `standard-flash-window` or `page-aligned-minimum-handler`: the pointers and
     the handlers do not agree on one base, so REA reports the first common address
     that fits. `function_pointers` is `null` and the note calls the address a

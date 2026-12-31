@@ -458,6 +458,9 @@ const isCortexMRamAddress = (address: number): boolean =>
   (address >= 0x20000000 && address < 0x40000000) ||
   (address >= 0x10000000 && address < 0x10040000);
 
+const isCortexMCodeAddress = (address: number): boolean =>
+  address < 0x40000000 || (address >= 0x60000000 && address < 0xa0000000);
+
 interface VectorTable extends VectorTableCode {
   readonly lowestHandler: number;
   readonly initialSp: number;
@@ -482,13 +485,14 @@ const guessCortexMBase = (
       return { base: win, basis: "standard-flash-window" };
     }
   }
-  const pageAligned = (lowestHandler - tableOffset) & ~0xffff;
+  const highestBase = lowestHandler - tableOffset;
+  const pageAligned = highestBase - (highestBase % 0x10000);
   if (
-    pageAligned >= 0 &&
+    highestBase >= 0 &&
     resetCode >= pageAligned + tableOffset + 8 &&
     resetCode - pageAligned < totalBytes
   ) {
-    return { base: pageAligned >>> 0, basis: "page-aligned-minimum-handler" };
+    return { base: pageAligned, basis: "page-aligned-minimum-handler" };
   }
   return null;
 };
@@ -521,7 +525,7 @@ const readVectorTable = (bytes: Buffer, offset: number): VectorTable | null => {
   const reset = readUint32At(bytes, offset + 4, true);
   if ((reset & 1) !== 1 || reset === 0xffffffff) return null;
   const resetCode = (reset & ~1) >>> 0;
-  if (resetCode >= 0x40000000) return null;
+  if (!isCortexMCodeAddress(resetCode)) return null;
 
   const resetRegion = memoryRegion(resetCode);
   for (const reservedIdx of [8, 9, 10]) {
