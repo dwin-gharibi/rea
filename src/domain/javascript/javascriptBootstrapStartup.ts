@@ -20,8 +20,13 @@ export type JavaScriptBootstrap = NonNullable<
   ReturnType<typeof javascriptBootstrapAt>
 >;
 
+export interface JavaScriptBootstrapStartupStep {
+  readonly kind: "load" | "helper";
+  readonly key: string;
+}
+
 export interface JavaScriptBootstrapStartup {
-  readonly entry: string;
+  readonly steps: readonly JavaScriptBootstrapStartupStep[];
   readonly helpers: ReadonlyMap<string, t.Function | null>;
   readonly runtimeBindingIds: ReadonlySet<string>;
 }
@@ -32,9 +37,10 @@ export const javascriptBootstrapStartup = (
 ): JavaScriptBootstrapStartup | undefined => {
   const runtimeBindingIds = declaredBindings(bootstrap, state);
   const walker = new StartupWalker(bootstrap, runtimeBindingIds, state);
-  if (!walker.runs(bootstrap.body.body) || walker.entry === undefined)
-    return undefined;
-  return { entry: walker.entry, helpers: walker.helpers, runtimeBindingIds };
+  walker.runs(bootstrap.body.body);
+  return walker.steps.some(({ kind }) => kind === "load")
+    ? { steps: walker.steps, helpers: walker.helpers, runtimeBindingIds }
+    : undefined;
 };
 
 const declaredBindings = (
@@ -58,7 +64,8 @@ const declaredBindings = (
 
 class StartupWalker {
   readonly helpers = new Map<string, t.Function | null>();
-  entry: string | undefined;
+  readonly steps: JavaScriptBootstrapStartupStep[] = [];
+  private readonly moduleValueIds = new Set<string>();
 
   constructor(
     private readonly bootstrap: JavaScriptBootstrap,
@@ -67,18 +74,7 @@ class StartupWalker {
   ) {}
 
   runs(statements: readonly t.Statement[]): boolean {
-    return this.inOrder(statements, (statement) => this.statement(statement));
-  }
-
-  private inOrder<Node>(
-    nodes: readonly Node[],
-    evaluate: (node: Node) => boolean,
-  ): boolean {
-    for (const node of nodes) {
-      if (!evaluate(node)) return false;
-      if (this.entry !== undefined) return true;
-    }
-    return true;
+    return statements.every((statement) => this.statement(statement));
   }
 
   private statement(statement: t.Statement): boolean {
@@ -88,19 +84,30 @@ class StartupWalker {
       return this.expression(statement.expression);
     return (
       t.isVariableDeclaration(statement) &&
-      this.inOrder(
-        statement.declarations,
+      statement.declarations.every(
         ({ id, init }) =>
           t.isIdentifier(id) &&
-          (init === null || init === undefined || this.expression(init)),
+          (init === null || init === undefined || this.declares(id, init)),
       )
     );
+  }
+
+  private declares(id: t.Identifier, init: t.Expression): boolean {
+    if (!this.expression(init)) return false;
+    const bindingId = identifierBindingId(this.state, id);
+    if (
+      bindingId !== undefined &&
+      ((t.isCallExpression(init) && this.isLoader(init.callee)) ||
+        (t.isObjectExpression(init) && init.properties.length === 0))
+    )
+      this.moduleValueIds.add(bindingId);
+    return true;
   }
 
   private expression(value: t.Node): boolean {
     const { node } = unwrapJavaScriptExpression(value);
     if (t.isSequenceExpression(node))
-      return this.inOrder(node.expressions, (value) => this.expression(value));
+      return node.expressions.every((value) => this.expression(value));
     if (t.isAssignmentExpression(node, { operator: "=" }))
       return this.assignment(node);
     if (t.isCallExpression(node)) return this.call(node);
@@ -108,12 +115,11 @@ class StartupWalker {
   }
 
   private assignment({ left, right }: t.AssignmentExpression): boolean {
-    if (t.isIdentifier(left))
-      return (
-        this.runtimeBindingIds.has(
-          identifierBindingId(this.state, left) ?? "",
-        ) && this.expression(right)
-      );
+    if (t.isIdentifier(left)) {
+      const bindingId = identifierBindingId(this.state, left) ?? "";
+      this.moduleValueIds.delete(bindingId);
+      return this.runtimeBindingIds.has(bindingId) && this.expression(right);
+    }
     if (!t.isMemberExpression(left)) return false;
     const key = semanticStaticPropertyKey(left.property, left.computed);
     if (key === null) return false;
@@ -137,12 +143,30 @@ class StartupWalker {
     const { callee } = call;
     if (this.isLoader(callee)) {
       const [argument] = call.arguments;
-      this.entry = argumentValue(
+      const key = argumentValue(
         t.isAssignmentExpression(argument, { operator: "=" })
           ? argument.right
           : argument,
       );
-      return call.arguments.length === 1 && this.entry !== undefined;
+      if (call.arguments.length !== 1 || key === undefined) return false;
+      this.steps.push({ kind: "load", key });
+      return true;
+    }
+    if (t.isMemberExpression(callee) && this.isLoader(callee.object)) {
+      const key = semanticStaticPropertyKey(callee.property, callee.computed);
+      if (
+        key === null ||
+        !call.arguments.every(
+          (argument) =>
+            t.isIdentifier(argument) &&
+            this.moduleValueIds.has(
+              identifierBindingId(this.state, argument) ?? "",
+            ),
+        )
+      )
+        return false;
+      this.steps.push({ kind: "helper", key });
+      return true;
     }
     return (
       (t.isArrowFunctionExpression(callee) || t.isFunctionExpression(callee)) &&

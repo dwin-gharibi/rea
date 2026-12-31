@@ -114,6 +114,36 @@ describe("Electron cached before a Webpack chunk can load", () => {
     expect(windowsAfterChunk(source)).toEqual(["electron"]);
   });
 
+  it.each([
+    [
+      "after another import",
+      `var p=n(6928),i=n.n(p),s=n(45840);${WINDOW}${LAZY}`,
+    ],
+    [
+      "after its exports are marked",
+      `var x={};(()=>{n.r(x);var p=n(6928);var s=n(45840);${WINDOW}${LAZY}})();`,
+    ],
+    [
+      "before a chunk is requested",
+      `var p=n(6928),s=n(45840);n.e(7).then(n.bind(n,7));${WINDOW}`,
+    ],
+    [
+      "after a module that loads it first",
+      `var p=n(20),s=n(45840);${WINDOW}${LAZY}`,
+    ],
+  ])("keeps the window when an inlined entry loads it %s", (_name, entry) => {
+    const source = bundle({
+      modules: [
+        '6928:e=>{e.exports=require("path")}',
+        "20:(e,t,n)=>{n.d(t,{a:()=>1});n(45840)}",
+      ],
+      runtime: `${RUNTIME},n.r=e=>{Object.defineProperty(e,"__esModule",{value:!0})}`,
+      entry,
+    });
+    expect(windows(source)).toBe(1);
+    expect(windowsAfterChunk(source)).toEqual(["electron"]);
+  });
+
   it("keeps the window behind the unminified runtime", () => {
     const source = bundle({
       modules: [entry(`const s=n(45840);${WINDOW}${LAZY}`)],
@@ -224,6 +254,43 @@ describe("Electron that a Webpack chunk can replace", () => {
       bundle({
         modules: [entry(`const s=n(45840);${WINDOW}`)],
         before: "n.e(7);",
+      }),
+    ],
+    [
+      "an inlined entry requests the chunk between its imports",
+      bundle({
+        modules: ['6928:e=>{e.exports=require("path")}'],
+        entry: `var p=n(6928);n.e(7);var s=n(45840);${WINDOW}`,
+      }),
+    ],
+    [
+      "an inlined entry first loads a module that requests the chunk",
+      bundle({
+        modules: ["30:(e,t,n)=>{n.e(7)}"],
+        entry: `var p=n(30),s=n(45840);${WINDOW}`,
+      }),
+    ],
+    [
+      "an inlined entry calls a module before loading it",
+      bundle({
+        modules: ["30:(e,t,n)=>{e.exports=()=>n.e(7)}"],
+        entry: `var p=n(30);p();var s=n(45840);${WINDOW}`,
+      }),
+    ],
+    [
+      "an inlined entry calls a helper that requests the chunk",
+      bundle({
+        modules: ['6928:e=>{e.exports=require("path")}'],
+        runtime: `${RUNTIME},n.go=()=>n.e(7)`,
+        entry: `var p=n(6928);n.go(p);var s=n(45840);${WINDOW}`,
+      }),
+    ],
+    [
+      "an inlined entry passes a reassigned import to a helper",
+      bundle({
+        modules: ['6928:e=>{e.exports=require("path")}'],
+        runtime: `${RUNTIME},n.run=e=>e()`,
+        entry: `var p=n(6928);p=()=>n.e(7);n.run(p);var s=n(45840);${WINDOW}`,
       }),
     ],
     [

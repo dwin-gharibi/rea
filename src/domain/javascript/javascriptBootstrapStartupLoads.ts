@@ -45,7 +45,7 @@ export const modulesCachedBeforeInstallers = (
   const startup = javascriptBootstrapStartup(bootstrap, state);
   if (startup === undefined) return new Set();
   const loads = new StartupLoads(bootstrap, startup, loaderIds, state);
-  loads.load(startup.entry);
+  loads.run();
   return loads.cached;
 };
 
@@ -157,7 +157,13 @@ class StartupLoads {
     ]);
   }
 
-  load(key: string): boolean {
+  run(): void {
+    this.startup.steps.every(({ kind, key }) =>
+      kind === "load" ? this.load(key) : this.isSafeHelper(key),
+    );
+  }
+
+  private load(key: string): boolean {
     if (this.cached.has(key) || this.loading.has(key)) return true;
     const factory = this.factories.get(key);
     if (factory === undefined || factory === null) return false;
