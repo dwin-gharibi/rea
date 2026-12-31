@@ -59,6 +59,13 @@ const toEsm = (keepsNamespace: string, enumerable = "true"): string =>
       ? __defProp(target, "default", {value: mod, enumerable: ${enumerable}}) : target, mod)
   )`;
 
+const minifiedRolldownToEsm = (keepsNamespace: string): string =>
+  `(mod, isNodeMode, target) => (
+    target = mod == null ? {} : __create(__getProtoOf(mod)),
+    __copyProps(isNodeMode || !mod || ${keepsNamespace}
+      ? __defProp(target, \`default\`, {value: mod, enumerable: !0}) : target, mod)
+  )`;
+
 const importStar = (hasOwnProperty: string): string => `function (mod) {
   if (mod && mod.__esModule) return mod;
   var result = {};
@@ -72,6 +79,12 @@ export const MODULE_WRAPPERS: readonly ModuleHelperPattern[] = [
   moduleHelper(toEsm('!mod.__esModule || !__hasOwnProp.call(mod, "default")')),
   builtinHelper(toEsm("!mod.__esModule")),
   builtinHelper(toEsm("!mod.__esModule", "!0")),
+  moduleHelper(
+    minifiedRolldownToEsm(
+      "!mod.__esModule || !__hasOwnProp.call(mod, `default`)",
+    ),
+  ),
+  builtinHelper(minifiedRolldownToEsm("!mod.__esModule")),
   markedInputHelper(
     importStar("Object.prototype.hasOwnProperty"),
     TYPESCRIPT_READS,
@@ -174,6 +187,31 @@ export const MODULE_HELPER_PARTS: Readonly<
                 enumerable: !desc || desc.enumerable
               });
             }
+        return to;
+      }`,
+    ),
+    moduleHelper(`(to, from, except, desc) => {
+      if (from && typeof from == \`object\` || typeof from == \`function\`)
+        for (var keys = __getOwnPropNames(from), i = 0, n = keys.length, key; i < n; i++)
+          key = keys[i],
+          !__hasOwnProp.call(to, key) && key !== except &&
+            __defProp(to, key, {
+              get: (k => from[k]).bind(null, key),
+              enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable
+            });
+      return to;
+    }`),
+    arrayIterationHelper(
+      `(to, from, except, desc) => {
+        if (from && typeof from == \`object\` || typeof from == \`function\`)
+          for (let key of __getOwnPropNames(from))
+            !__hasOwnProp.call(to, key) && key !== except && (
+              desc = __getOwnPropDesc(from, key),
+              __defProp(to, key, {
+                get: desc && desc.get && !desc.configurable ? desc.get : () => from[key],
+                enumerable: !desc || desc.enumerable
+              })
+            );
         return to;
       }`,
     ),

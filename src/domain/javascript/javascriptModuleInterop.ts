@@ -731,10 +731,13 @@ export const createSemanticModuleInterop = (
       return undefined;
     const call = converted.node;
     const assignment = state.parentsByNode.get(call);
-    const statement =
+    const operation =
       assignment === undefined
         ? undefined
         : state.parentsByNode.get(assignment);
+    const statement = t.isSequenceExpression(operation)
+      ? state.parentsByNode.get(operation)
+      : operation;
     const declaration = state.parentsByNode.get(initial.node);
     const declarationStatement =
       declaration === undefined

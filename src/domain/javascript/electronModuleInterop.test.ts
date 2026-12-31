@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { analyzeJavaScriptStaticSource as analyzeUnknownHostSource } from "../../../tests/fixtures/javascriptStaticAnalysis.js";
 import { analyzeCommonJsStaticFixture as analyzeJavaScriptStaticSource } from "../../../tests/fixtures/javascriptCommonJsAnalysis.js";
-import { ROLLDOWN_MODULE_INTEROP } from "./javascriptModuleInterop.fixture.js";
+import {
+  ROLLDOWN_1_3_MINIFIED_MODULE_INTEROP,
+  ROLLDOWN_MODULE_INTEROP,
+} from "./javascriptModuleInterop.fixture.js";
 
 const WINDOW =
   'new electron.BrowserWindow({webPreferences:{preload:"./preload.js"}});';
@@ -46,6 +49,14 @@ describe("Electron module interop identity", () => {
     expect(analysis.electron.context_bridge_apis).toMatchObject([
       { api_key: "api" },
     ]);
+  });
+
+  it("preserves named APIs through a minified Rolldown conversion", () => {
+    expect(
+      analyzeJavaScriptStaticSource(
+        `${ROLLDOWN_1_3_MINIFIED_MODULE_INTEROP}let c=require("electron");c=s(c,1),new c.BrowserWindow({webPreferences:{preload:\`./preload.js\`}});`,
+      ).electron.browser_windows,
+    ).toMatchObject([{ preload_path: "./preload.js" }]);
   });
 
   it("follows lexical identities when helper and parameter names change", () => {

@@ -8,7 +8,10 @@ import { analyzeJavaScriptSemantics } from "./javascriptSemanticAnalysis.js";
 import {
   ESBUILD_MINIFIED_MODULE_INTEROP,
   ESBUILD_MODULE_INTEROP,
+  ROLLDOWN_1_2_MINIFIED_MODULE_INTEROP,
+  ROLLDOWN_1_3_MINIFIED_MODULE_INTEROP,
   ROLLDOWN_1_4_MODULE_INTEROP,
+  ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP,
   ROLLDOWN_MODULE_INTEROP,
   TYPESCRIPT_3_9_IMPORT_STAR,
   TYPESCRIPT_4_9_IMPORT_STAR,
@@ -25,6 +28,9 @@ const NAMESPACE_HELPERS = [
   ["minified esbuild __toESM", ESBUILD_MINIFIED_MODULE_INTEROP, "f"],
   ["Rolldown __toESM", ROLLDOWN_MODULE_INTEROP, "__toESM"],
   ["Rolldown 1.4 __toESM", ROLLDOWN_1_4_MODULE_INTEROP, "__toESM"],
+  ["minified Rolldown 1.2 __toESM", ROLLDOWN_1_2_MINIFIED_MODULE_INTEROP, "s"],
+  ["minified Rolldown 1.3 __toESM", ROLLDOWN_1_3_MINIFIED_MODULE_INTEROP, "s"],
+  ["minified Rolldown 1.6 __toESM", ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP, "s"],
 ] as const;
 
 const NAMESPACE_WRAPPERS = [
@@ -128,6 +134,59 @@ describe("Node builtins behind compiler module interop", () => {
       }
     },
   );
+
+  it.each([
+    ["1.2", ROLLDOWN_1_2_MINIFIED_MODULE_INTEROP],
+    ["1.3", ROLLDOWN_1_3_MINIFIED_MODULE_INTEROP],
+    ["1.6", ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP],
+  ])("reads the bindings minified Rolldown %s converts in place", (...row) => {
+    const source = `${row[1]}let c=require("node:path"),l=require("electron"),u=require("node:child_process");c=s(c),u=s(u);`;
+    expect(
+      preloads(
+        `${source}new l.BrowserWindow({webPreferences:{preload:c.default.join(__dirname,\`preload.js\`)}});`,
+      ),
+    ).toEqual(["preload.js"]);
+    expect(spawns(`${source}u.spawn(\`tool\`);`)).toBe(1);
+  });
+
+  it("reads the original module before a conversion in the same sequence", () => {
+    const load = `${ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP}let u=require("node:child_process");`;
+    expect(spawns(`${load}u=s(u),u.default.spawn("tool");`)).toBe(1);
+    expect(spawns(`${load}u.default.spawn("tool"),u=s(u);`)).toBe(0);
+    expect(spawns(`${load}ready&&(u=s(u),u.default.spawn("tool"));`)).toBe(0);
+    expect(spawns(`${load}const v=(u=s(u),1);u.default.spawn("tool");`)).toBe(
+      0,
+    );
+  });
+
+  it.each([
+    ["getter", ROLLDOWN_1_2_MINIFIED_MODULE_INTEROP, "i[e]", "e[e]"],
+    ["getter", ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP, "()=>i[c]", "()=>e[c]"],
+    [
+      "descriptor read",
+      ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP,
+      "s=n(i,c),",
+      "s=n(e,c),",
+    ],
+    [
+      "null check",
+      ROLLDOWN_1_3_MINIFIED_MODULE_INTEROP,
+      "n==null?{}:e(i(n))",
+      "n==null?e(i(n)):{}",
+    ],
+    [
+      "default key",
+      ROLLDOWN_1_3_MINIFIED_MODULE_INTEROP,
+      "t(s,`default`",
+      "t(s,`other`",
+    ],
+  ])("leaves a minified helper with a changed %s unresolved", (...row) => {
+    const [, helper, original, changed] = row;
+    const read = `const cp = s(require("child_process")); cp.spawn("tool");`;
+    expect(helper).toContain(original);
+    expect(spawns(`${helper}${read}`)).toBe(1);
+    expect(spawns(`${helper.replace(original, changed)}${read}`)).toBe(0);
+  });
 
   it("resolves only the default export of __importDefault", () => {
     const source = `${TYPESCRIPT_IMPORT_DEFAULT}
@@ -831,6 +890,7 @@ describe("Unproven builtin module interop", () => {
     ["esbuild", ESBUILD_MODULE_INTEROP, "__toESM"],
     ["minified esbuild", ESBUILD_MINIFIED_MODULE_INTEROP, "f"],
     ["Rolldown 1.4", ROLLDOWN_1_4_MODULE_INTEROP, "__toESM"],
+    ["minified Rolldown 1.6", ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP, "s"],
   ])(
     "checks array iterator next before the %s for...of helper",
     (_name, helper, wrap) => {

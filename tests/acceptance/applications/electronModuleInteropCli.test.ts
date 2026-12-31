@@ -5,6 +5,7 @@ import { expect, it } from "vitest";
 
 import {
   ESBUILD_MODULE_INTEROP,
+  ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP,
   ROLLDOWN_MODULE_INTEROP,
   TYPESCRIPT_5_9_IMPORT_STAR,
   TYPESCRIPT_IMPORT_DEFAULT,
@@ -183,6 +184,7 @@ cliTest.for([
   ["CLI", "__importStar", TYPESCRIPT_5_9_IMPORT_STAR, ""],
   ["stdio MCP", "__importDefault", TYPESCRIPT_IMPORT_DEFAULT, ".default"],
   ["CLI", "__toESM", ESBUILD_MODULE_INTEROP, ""],
+  ["CLI", "s", ROLLDOWN_1_6_MINIFIED_MODULE_INTEROP, ".default"],
 ] as const)(
   "resolves entrypoints through builtins converted by %s %s",
   async ([surface, helper, declaration, member], { cli }) => {
