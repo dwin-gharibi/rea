@@ -312,7 +312,7 @@ const decodeRiscvStream = (
         opcode === 0x0f ||
         riscvWritesFloatRegister(word)
       ) {
-        // Floating-point loads/stores/arithmetic and FENCE do not write integer GPRs.
+        // Floating-point loads/stores and FENCE do not write integer GPRs.
       } else if (rd !== 0) {
         states.delete(rd);
       }
@@ -660,7 +660,7 @@ const decodeMips32Stream = (
       op === 0x39 ||
       op === 0x3d
     ) {
-      // COP1X / LWC1 / PREF / LDC1 / SWC1 / SDC1 do not modify GPRs.
+      // LWC1 / PREF / LDC1 / SWC1 / SDC1 do not modify GPRs.
     } else if (op === 0x00) {
       const funct = word & 0x3f;
       if (funct === 0x08 || funct === 0x09) {
@@ -981,7 +981,7 @@ const decodePpc32Stream = (
         xo10 === 983 ||
         xo10 === 1014
       ) {
-        // Compares, non-update indexed stores and FP loads, cache/TLB ops, barriers, and MTSPR/MTCRF/MTMSR write no GPR.
+        // Compares, non-update indexed stores, cache/TLB ops, barriers, and MTSPR/MTCRF/MTMSR write no GPR.
       } else if (
         xo10 === 24 ||
         xo10 === 26 ||
