@@ -61,7 +61,7 @@ it.each([
 ])("keeps the page of loadURL(%s) unknown", (expression) => {
   const analysis = load(expression);
   expect(analysis.role_paths).toEqual([]);
-  expect(
-    analysis.analysis_coverage.semantics.unknown_findings,
-  ).toBeGreaterThan(0);
+  expect(analysis.analysis_coverage.semantics.unknown_findings).toBeGreaterThan(
+    0,
+  );
 });
