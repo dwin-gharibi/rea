@@ -920,7 +920,6 @@ const decodePpc32Stream = (
       // MULLI / SUBFIC / ADDIC / ADDIC. write rD
       states.delete(rD);
     } else if (op === 16 || op === 17 || op === 18) {
-      // BC / SC / B
       states.clear();
     } else if (op === 19) {
       if (!PPC_SEQUENTIAL_OP19_XO.has((word >>> 1) & 0x3ff)) states.clear();
